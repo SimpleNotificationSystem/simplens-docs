@@ -28,8 +28,13 @@ import {
   type RateLimitConfig,
   type DeliveryResult,
   type BaseNotification,
+  type FileAttachmentConfig,
+  type FileAttachmentItem,
+
+  // Constants
+  STANDARD_ATTACHMENT_OPTIONAL_KEYS,
   
-  // Schemas
+  // Schemas & Helpers
   baseNotificationSchema,
   baseRecipientSchema,
   emailRecipientSchema,
@@ -40,6 +45,11 @@ import {
   smsContentSchema,
   whatsappContentSchema,
   createNotificationSchema,
+  fileAttachmentItemSchema,
+  fileAttachmentArraySchema,
+  createFileAttachmentArraySchema,
+  parseByteSize,
+  resolveFileAttachmentConfig,
   
   // Utilities
   replaceVariables,
@@ -68,6 +78,7 @@ The main contract all providers must implement.
 | `getRecipientSchema()` | `() => z.ZodObject` | Returns recipient fields schema |
 | `getContentSchema()` | `() => z.ZodObject` | Returns content fields schema |
 | `getRateLimitConfig()` | `() => RateLimitConfig` | Returns rate limit settings |
+| `getFileAttachmentConfig()` | `() => FileAttachmentConfig` | *(Optional)* Declares attachment support & limits |
 | `initialize(config)` | `(ProviderConfig) => Promise<void>` | Setup credentials |
 | `healthCheck()` | `() => Promise<boolean>` | Verify connectivity |
 | `send(notification)` | `(T) => Promise<DeliveryResult>` | Deliver notification |
@@ -92,6 +103,7 @@ Provider metadata for registration and display.
 | `homepage` | `string` | ❌ | Documentation URL |
 | `requiredCredentials` | `string[]` | ✅ | Required credential keys |
 | `optionalConfig` | `string[]` | ❌ | Optional config keys |
+| `fileAttachment` | `FileAttachmentConfig` | ❌ | Attachment support & limits |
 
 [View full documentation →](/docs/sdk/manifest)
 
@@ -116,7 +128,16 @@ Token bucket rate limiting configuration.
 | Field | Type | Description |
 |:------|:-----|:------------|
 | `maxTokens` | `number` | Maximum burst capacity |
-| `refillRate` | `number` | Tokens per second |
+| `refillRate` | `number` | Tokens added per interval |
+| `refillInterval` | `'second' \| 'minute' \| 'hour' \| 'day'?` | Refill period (default: `'second'`) |
+
+---
+
+### `FileAttachmentConfig` & `FileAttachmentItem`
+
+- **`FileAttachmentConfig`**: `{ enabled?: boolean, maxFileSize?: number, maxCount?: number, allowedMimeTypes?: string[] }`
+- **`FileAttachmentItem`**: `{ id: string, filename: string, mime_type: string, size: number, hash: string, url?: string, metadata?: Record<string, unknown>, buffer?: Buffer, stream?: NodeJS.ReadableStream | Buffer }`
+- **`STANDARD_ATTACHMENT_OPTIONAL_KEYS`**: `['ATTACHMENT_MAX_FILE_SIZE', 'ATTACHMENT_MAX_COUNT', 'ATTACHMENT_ALLOWED_MIME_TYPES', 'ATTACHMENT_ENABLED'] as const`
 
 ---
 

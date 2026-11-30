@@ -62,7 +62,7 @@ Templates are **provider-specific** — each template is tied to a `package` (e.
 
 Templates support dynamic variables using the `{{variableName}}` syntax. When a notification is sent, variables are interpolated from the `variables` field in the notification request.
 
-SimpleNS automatically normalizes alternative variable syntaxes to the standard `{{variableName}}` format:
+SimpleNS automatically normalizes alternative variable syntaxes to the standard `{{variableName}}` format, and performs **single-render substitution at dispatch time** in the processor:
 
 | Input Syntax | Normalized To |
 |---|---|

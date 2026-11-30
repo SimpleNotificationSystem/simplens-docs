@@ -38,8 +38,11 @@ SimpleNS handles the complex orchestration logic (retries, rate limiting, crash 
 ## Key Features
 
 <Cards>
-  <Card title={<><Plug className="inline w-5 h-5 mr-2" /> Plugin-Based Delivery</>}>
-    Delegate sending to any provider plugin. Install community plugins or build your own using the SimpleNS SDK.
+  <Card title={<><Plug className="inline w-5 h-5 mr-2" /> Zero-Restart Plugin Lifecycle</>}>
+    Install, upgrade, or uninstall provider plugins and configure channel routing directly from the Admin Dashboard—hot-reloaded across all services via Redis Pub/Sub.
+  </Card>
+  <Card title={<><Shuffle className="inline w-5 h-5 mr-2" /> Multi-Provider Routing & Failover</>}>
+    Configure multiple plugins per channel and multiple credential-isolated provider instances per plugin—with cascading error and rate-limit fallbacks.
   </Card>
   <Card title={<><RefreshCw className="inline w-5 h-5 mr-2" /> Exponential Backoff Retries</>}>
     Automatic retry with increasing delays for failed deliveries. Configurable retry limits and backoff strategies.
@@ -62,8 +65,8 @@ SimpleNS handles the complex orchestration logic (retries, rate limiting, crash 
   <Card title={<><Bell className="inline w-5 h-5 mr-2" /> Webhook Callbacks</>}>
     Real-time delivery status updates sent to your application via webhooks. Track every notification's journey.
   </Card>
-  <Card title={<><BarChart className="inline w-5 h-5 mr-2" /> Admin Dashboard</>}>
-    Modern Next.js dashboard for monitoring, searching, retrying failed notifications, and managing alerts.
+  <Card title={<><BarChart className="inline w-5 h-5 mr-2" /> Essential Admin Dashboard</>}>
+    Central Next.js control plane for first-run setup, plugin & provider management, scoped API keys, live settings, file storage, event monitoring, and editing/retrying failed notifications.
   </Card>
   <Card title={<><ClipboardList className="inline w-5 h-5 mr-2" /> Observability</>}>
     Centralized logging with Grafana + Loki integration. Query and visualize logs across all services.

@@ -150,7 +150,8 @@ export default MyEmailProvider;
 
 | Category | Exports |
 |:---------|:--------|
-| **Interfaces** | `SimpleNSProvider`, `ProviderManifest`, `ProviderConfig`, `RateLimitConfig`, `DeliveryResult`, `BaseNotification` |
-| **Schemas** | `baseNotificationSchema`, `emailRecipientSchema`, `smsRecipientSchema`, `whatsappRecipientSchema`, `pushRecipientSchema`, `emailContentSchema`, `smsContentSchema`, `whatsappContentSchema`, `createNotificationSchema` |
+| **Interfaces** | `SimpleNSProvider`, `ProviderManifest`, `ProviderConfig`, `RateLimitConfig`, `DeliveryResult`, `BaseNotification`, `FileAttachmentConfig`, `FileAttachmentItem` |
+| **Constants** | `STANDARD_ATTACHMENT_OPTIONAL_KEYS` |
+| **Schemas & Helpers** | `baseNotificationSchema`, `baseRecipientSchema`, `emailRecipientSchema`, `smsRecipientSchema`, `whatsappRecipientSchema`, `pushRecipientSchema`, `emailContentSchema`, `smsContentSchema`, `whatsappContentSchema`, `createNotificationSchema`, `fileAttachmentItemSchema`, `fileAttachmentArraySchema`, `createFileAttachmentArraySchema`, `parseByteSize`, `resolveFileAttachmentConfig` |
 | **Utilities** | `replaceVariables`, `isHtmlContent`, `truncate`, `sleep`, `retryWithBackoff` |
 | **Re-exports** | `z` (Zod) |

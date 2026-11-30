@@ -1,6 +1,6 @@
 ---
 title: Getting Started
-description: Get SimpleNS up and running in under a minute. This guide will walk you through setting up a local instance and sending your first notification.
+description: Get SimpleNS up and running in under 5 minutes. This guide will walk you through setting up a local instance and sending your first notification.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
@@ -82,43 +82,61 @@ Run this command in your terminal to start the `@simplens/onboard` cli tool
 </Tabs>
 
 The installer will create the following files:
-  - `docker-compose.yaml`: Contains the application services
-  - `docker-compose.infra.yaml`: Contains the infrastructure services like `mongo`, `kafka`, `redis`, `loki` and `grafana`. (These services are customizable in the `@simplens/onboard` tool. `docker-compose.infra.yaml` file is optional as it will not be created if you don't want any infra services to run. It is automatically created when SSL is enabled.)
-  - `.env`: Contains the environmental variables
-  - `simplens.config.yaml`: Contains the configurations for simplens plugins
-  - `nginx.conf`: An optional nginx configuration file if `BASE_PATH` is enabled and configured in the `@simplens/onboard` cli tool, or when SSL is enabled
+  - `docker-compose.yaml`: Contains the application services (API Server, Background Worker, Unified Processor, Delayed Processor, Recovery Service, and the **Admin Dashboard**)
+  - `docker-compose.infra.yaml`: Contains the infrastructure services like `mongo`, `kafka`, `redis`, `loki`, and `grafana` (customizable in `@simplens/onboard`, or omitted if you bring your own infrastructure)
+  - `.env`: Contains the bootstrap environment variables (`JWT_SECRET`, `MONGO_URI`, `REDIS_URL`, `BROKERS`, `CORS_ALLOWED_ORIGINS`, etc.)
+  - `nginx.conf`: An optional Nginx configuration file if `BASE_PATH` or SSL is enabled in `@simplens/onboard`
   - `nginx.ssl.conf`: Generated when SSL is enabled and services are not auto-started; this is the final HTTPS Nginx config used after certificate issuance
+
+<Callout type="info" title="Dashboard-first configuration">
+You no longer need to manually edit YAML plugin files or set admin passwords in `.env`. Once the containers are running, you'll complete setup directly in the **Admin Dashboard**.
+</Callout>
 
 ### Step 2: Verify Health
 
 Ensure the core API server is running and healthy:
 
 ```bash
-curl http://localhost:3000/health
+curl http://localhost:3000/api/health
 ```
 
 Expected response:
 ```json
 {
   "status": "ok",
-  "timestamp": "2024-01-01T00:00:00.000Z"
+  "timestamp": "2026-01-01T00:00:00.000Z"
 }
 ```
 
-### Step 3: Send Your First Notification
+### Step 3: Complete First-Launch Onboarding in the Dashboard
 
-We'll use the built-in `mock` channel, which requires no external provider credentials, just to test the flow.
+Open the **Admin Dashboard** at `http://localhost:3002`.
 
-<Tabs items={['cURL', 'Node.js']}>
+1. **Create your Admin account (`/setup`)**: On first launch, SimpleNS automatically routes you to `/setup` to create your admin username and password (stored securely in MongoDB).
+2. **Follow the Guided Tour**: After signing in, the Dashboard walks you through:
+   - **Installing a plugin** (e.g., `@simplens/mock` for local testing, or email/SMS providers) in **Plugins** (`/plugins`)
+   - **Configuring provider credentials** and **Channel Routing**
+   - **Creating a scoped API key** in **API Keys** (`/keys`) with `notification` permission
+
+<Callout type="tip" title="Trying it out quickly?">
+Install the `mock` plugin during the guided tour—it requires no external provider credentials and lets you test the full delivery pipeline immediately.
+</Callout>
+
+### Step 4: Send Your First Notification
+
+Use the API key you created in **API Keys** (`/keys`) to send a test notification to the `mock` channel:
+
+<Tabs items={['cURL', 'Node.js (Axios)']}>
   <Tab value="cURL">
     ```bash
     curl -X POST http://localhost:3000/api/notification \
       -H "Content-Type: application/json" \
-      -H "Authorization: Bearer <YOUR-NS-API-KEY>" \
+      -H "Authorization: Bearer <YOUR-API-KEY>" \
       -d '{
         "request_id": "550e8400-e29b-41d4-a716-446655440000",
         "client_id": "55283667-1f58-467d-86a1-47f7f0e059f2",
         "channel": ["mock"],
+        "webhook_url": "https://webhook.site/your-test-endpoint",
         "recipient": {
           "user_id": "user123"
         },
@@ -130,40 +148,44 @@ We'll use the built-in `mock` channel, which requires no external provider crede
       }'
     ```
   </Tab>
-  <Tab value="Node.js">
+  <Tab value="Node.js (Axios)">
     ```javascript
-    const response = await fetch('http://localhost:3000/api/notification', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer <YOUR-NS-API-KEY>'
-      },
-      body: JSON.stringify({
+    import axios from 'axios';
+
+    const response = await axios.post(
+      'http://localhost:3000/api/notification',
+      {
         request_id: crypto.randomUUID(),
-        client_id: "55283667-1f58-467d-86a1-47f7f0e059f2",
-        channel: ["mock"],
-        recipient: { user_id: "user123" },
-        content: { mock: { message: "Hello from SimpleNS!" } }
-      })
-    });
+        client_id: '55283667-1f58-467d-86a1-47f7f0e059f2',
+        channel: ['mock'],
+        webhook_url: 'https://webhook.site/your-test-endpoint',
+        recipient: { user_id: 'user123' },
+        content: { mock: { message: 'Hello from SimpleNS!' } },
+      },
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer <YOUR-API-KEY>',
+        },
+      }
+    );
     ```
   </Tab>
 </Tabs>
 
-Expected response (202 Accepted):
+Expected response (`202 Accepted`):
 ```json
 {
    "message": "Notifications are being processed"
 }
 ```
 
-### Step 4: Check Dashboard
+### Step 5: Inspect Delivery in the Dashboard
 
-Open your browser to the Admin Dashboard (default: `http://localhost:3002`).
-Login with username `admin` and check the **Events** page to search for your notification by ID.
+Return to the **Admin Dashboard** (`http://localhost:3002`) and open the **Events** page (`/events`) to inspect your notification's status, payload, and delivery timeline. You can also send test notifications visually from **Send** (`/send`) or **Payload Studio** (`/payload-studio`).
 
 <Callout type="note" title="Congratulations! 🎉">
-You've successfully deployed SimpleNS and sent your first notification.
+You've successfully deployed SimpleNS, completed onboarding, and sent your first notification.
 </Callout>
 
 </Steps>

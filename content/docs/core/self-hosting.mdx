@@ -74,112 +74,39 @@ Use managed services like MongoDB Atlas, Confluent Cloud, or Redis Cloud for pro
 
 ---
 
-## Plugin Configuration
+## Plugin & Provider Management
 
-The `simplens.config.yaml` file controls which notification providers are available and how they behave.
+Plugins, encrypted provider credentials, and channel routings are stored in **MongoDB** and hot-reloaded across all services via **Redis Pub/Sub**.
 
-You can easily add a plugin in the `simplens.config.yaml` using the `@simplens/config-gen` cli tool. Refer the [Plugin Installation Guide](/docs/plugins#installing-plugins)
-
-### Adding Providers
-
-Each provider connects to an external notification service:
-
-```yaml title="simplens.config.yaml"
-providers:
-  - package: "@simplens/nodemailer-gmail"
-    id: email-primary
-    credentials:
-      EMAIL_USER: ${EMAIL_USER}
-      EMAIL_PASS: ${EMAIL_PASS}
-    options:
-      priority: 2  # Higher = preferred
-      rateLimit:
-        maxTokens: 500
-        refillRate: 500
-        refillInterval: day
-
-  - package: "@simplens/resend"
-    id: email-backup
-    credentials:
-      RESEND_API_KEY: ${RESEND_API_KEY}
-      FROM_EMAIL: ${FROM_EMAIL}
-    options:
-      priority: 1  # Lower priority, used as fallback
-      rateLimit:
-        maxTokens: 1000
-        refillRate: 100
-        refillInterval: hour
-
-channels:
-  email:
-    default: email-primary
-```
-
-### Provider Options
-
-| Option | Description |
-|:---|:---|
-| `priority` | Higher value = preferred provider. Used for automatic failover. |
-| `rateLimit.maxTokens` | Token bucket capacity (max burst size) |
-| `rateLimit.refillRate` | Number of tokens added per interval |
-| `rateLimit.refillInterval` | Refill period: `second`, `minute`, `hour`, or `day` |
-
-### Channel Configuration
-
-Map channels to their default providers:
-
-```yaml
-channels:
-  email:
-    default: email-primary
-  sms:
-    default: twilio-main
-  push:
-    default: firebase-prod
-```
+- Install, upgrade, or uninstall plugins in **Dashboard → Plugins (`/plugins`)** (or via `/api/plugins/*`).
+- Configure provider instances with encrypted credentials, priority, and token-bucket rate limits (`maxTokens`, `refillRate`, `refillInterval`).
+- Set `default` and `fallback` providers per channel in **Channel Routing**.
+- If upgrading from a legacy `simplens.config.yaml` setup, `YamlMigrator` automatically imports it on startup when MongoDB is empty.
 
 ---
 
 ## Scaling with Kafka Partitions
 
-SimpleNS uses Kafka topic partitions to enable horizontal scaling of workers. The partition count is set at initial startup via environment variables.
+SimpleNS uses Kafka topic partitions to enable horizontal scaling of consumers:
 
-### Partition Environment Variables
-
-| Variable | Related Service | Description |
-|:---|:---|:---|
-| `NOTIFICATION_STATUS_PARTITION` | `worker` | Partitions for status update processing |
-| `<CHANNEL>_PARTITION` | `notification_processor` | Partitions per channel (e.g., `EMAIL_PARTITION`, `SMS_PARTITION`) |
-| `DELAYED_PARTITION` | `delayed_processor` | Partitions for scheduled notifications |
+- **Per-Channel Partitions (Dynamic):** Configured in **Dashboard → Channel Routing** (default: **`6`** partitions). SimpleNS creates and expands channel topic partitions dynamically (`expandTopicPartitions`).
+- **System Topic Partitions (`.env`):** `DELAYED_PARTITION` (default `1`) and `NOTIFICATION_STATUS_PARTITION` (default `1`) are set in `.env`.
 
 <Callout type="info">
-The `recovery` service doesn't depend on Kafka partitions and can be scaled independently.
+The `recovery` service does not depend on Kafka partitions and is stateless—it scales horizontally using atomic MongoDB claiming (`recovery_claimed_by`).
 </Callout>
 
-### Scaling Workers
-
-To scale a worker, increase its corresponding partition count **before first startup**, then deploy multiple instances:
-
-```bash title=".env"
-# Scale notification processor for email channel
-EMAIL_PARTITION=4
-
-# Scale worker for status updates
-NOTIFICATION_STATUS_PARTITION=3
-
-# Scale delayed processor
-DELAYED_PARTITION=2
-```
+### Scaling Workers & Processors
 
 ```bash
-# Deploy multiple instances
-docker-compose up -d --scale notification_processor=4
-docker-compose up -d --scale worker=3
-docker-compose up -d --scale delayed_processor=2
+# Deploy multiple instances (compose files live in docker-compose/)
+docker compose -f docker-compose/docker-compose.master.yaml up -d --scale notification_processor=6
+docker compose -f docker-compose/docker-compose.master.yaml up -d --scale worker=3
+docker compose -f docker-compose/docker-compose.master.yaml up -d --scale delayed_processor=2
 ```
 
 <Callout type="warn">
-Partition counts cannot be decreased after Kafka topics are created. Plan your scaling needs before initial deployment.
+Kafka partition counts can be increased dynamically, but cannot be decreased after topics are created.
 </Callout>
 
 For detailed configuration of all environment variables, see the [Configuration Reference](./configuration).
@@ -220,10 +147,10 @@ Kafka and MongoDB are the most resource-intensive components when self-hosting t
     
     ```bash
     # Step 1: Start Infrastructure (DBs, Queues)
-    docker-compose -f docker-compose.infra.yaml up -d
+    docker compose -f docker-compose/docker-compose.infra.yaml up -d
 
     # Step 2: Start Application Services
-    docker-compose up -d
+    docker compose -f docker-compose/docker-compose.master.yaml up -d
     ```
   </Tab>
   
@@ -280,7 +207,7 @@ The `docker-compose.yaml` uses pre-built images from GitHub Container Registry:
 | `dashboard` | `ghcr.io/simplenotificationsystem/simplens-dashboard:latest` | Admin dashboard (Next.js) |
 
 <Callout type="info">
-All application services share a `plugin-data` volume for plugins and mount `simplens.config.yaml` as read-only.
+All application services have thier own `.plugins` directory in their container (not a shared volume) for installed npm packages, while plugin state, encrypted provider credentials, and routing live in MongoDB and synced via Redis Pub/Sub.
 </Callout>
 
 ---
@@ -315,34 +242,13 @@ The `docker-compose.infra.yaml` provides self-hosted infrastructure:
 
 ---
 
-## Config Generator CLI
+## Plugin & Operational Configuration
 
-The `@simplens/config-gen` CLI generates `simplens.config.yaml` from plugin manifests.
+SimpleNS stores plugins, encrypted provider credentials, channel routings, storage providers, and operational settings in **MongoDB**, hot-reloaded across all replicas via **Redis Pub/Sub**.
 
-### Commands
-
-```bash
-# Generate config for single plugin
-npx @simplens/config-gen generate @simplens/mock
-
-# Generate config for multiple plugins
-npx @simplens/config-gen gen @simplens/nodemailer-gmail @simplens/mock
-
-# Add plugin to existing config
-npx @simplens/config-gen gen @simplens/nodemailer-gmail -c simplens.config.yaml
-
-# Custom output path
-npx @simplens/config-gen gen @simplens/mock -o custom.yaml
-
-# Print to stdout
-npx @simplens/config-gen gen @simplens/mock --stdout
-
-# List official plugins
-npx @simplens/config-gen list --official
-
-# List community plugins
-npx @simplens/config-gen list --community
-```
+- Manage plugins, providers, and routing in **Dashboard → Plugins (`/plugins`)**.
+- Tune worker, retry, attachment, and IP rate-limit settings live in **Dashboard → Settings (`/settings`)**.
+- If upgrading from a legacy `simplens.config.yaml` setup, `YamlMigrator` automatically imports it on startup when MongoDB is empty.
 
 ---
 
@@ -352,13 +258,13 @@ npx @simplens/config-gen list --community
 Complete these security checks before going live.
 </Callout>
 
-1. ✅ Generate strong `NS_API_KEY` and `AUTH_SECRET` values
-2. ✅ Set a secure `ADMIN_PASSWORD`
-3. ✅ Configure firewall rules to restrict infrastructure ports
-4. ✅ Set up SSL/TLS for API and dashboard
-5. ✅ Configure MongoDB authentication
-6. ✅ Set up backup strategy for MongoDB
-7. ✅ Review and limit exposed ports
+1. ✅ Set a strong `JWT_SECRET` (minimum 32 characters) and `ADMIN_ALERT_ENCRYPTION_KEY` in `.env`
+2. ✅ Complete `/setup` in the Dashboard immediately on first launch to create your admin account
+3. ✅ Configure `CORS_ALLOWED_ORIGINS` explicitly (SimpleNS is default-deny for CORS)
+4. ✅ If behind a reverse proxy (Nginx/Traefik), set `TRUST_PROXY` to a hop count (e.g., `1`) or trusted IP/CIDR—never `true`
+5. ✅ Enable `NODE_ENV=production` so SSRF protection (`safe-outbound-url` / `safe-http-client`) blocks private/internal `webhook_url` and alert targets
+6. ✅ Set up SSL/TLS for the API and Dashboard, and configure MongoDB authentication + backups
+7. ✅ Use Kubernetes `probeServer` liveness/readiness probes (and `/api/health*`) in orchestrated deployments
 
 ---
 
@@ -366,27 +272,22 @@ Complete these security checks before going live.
 
 ### Services can't connect to infrastructure
 
-- **INFRA_HOST**: Ensure it matches the infrastructure machine's accessible IP
-- **Firewall**: Check ports 27017, 9092, 6379, 3100 are open
-- **Network**: Verify machines can ping each other
+- **INFRA_HOST / URLs**: Ensure `MONGO_URI`, `REDIS_URL`, and `BROKERS` point to reachable addresses
+- **Firewall**: Check ports `27017`, `9092`, `6379`, `3100` are open
+- **Network**: Verify containers/machines can reach each other
 
 ### MongoDB replica set issues
 
 ```bash
 # Reset and reinitialize
-docker-compose -f docker-compose.infra.yaml down -v
-docker-compose -f docker-compose.infra.yaml up -d
+docker compose -f docker-compose.infra.yaml down -v
+docker compose -f docker-compose.infra.yaml up -d
 # Wait 60 seconds for auto-initialization
 ```
 
-### Plugin configuration not loading
+### Plugin or settings changes not syncing across replicas
 
 ```bash
-# Verify config file exists
-ls -la simplens.config.yaml
-
-# Regenerate if needed
-npx @simplens/config-gen generate @simplens/mock --stdout
-
-# Set required environment variables in .env
+# Verify Redis connectivity and check processor logs
+docker compose logs notification_processor api
 ```

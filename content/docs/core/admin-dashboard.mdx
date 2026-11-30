@@ -1,6 +1,6 @@
 ---
 title: Admin Dashboard
-description: Web-based monitoring and management interface for SimpleNS.
+description: Essential web-based control plane for SimpleNS onboarding, plugin management, API keys, live settings, file storage, and monitoring.
 ---
 
 import { Step, Steps } from 'fumadocs-ui/components/steps';
@@ -16,115 +16,105 @@ import { Callout } from 'fumadocs-ui/components/callout';
 
 ---
 
+## Overview
 
-## Access
+The **Admin Dashboard** (`dashboard/`, default port `3002`) is an **essential component** of SimpleNS. It serves as the control plane for first-launch setup, plugin installation, provider credentials, channel routing, scoped API keys, live operational settings, file storage, and notification troubleshooting.
 
-The dashboard provides a visual interface to manage notifications, debug issues, and configure plugins.
+**Default URL:** `http://localhost:3002`
 
-**URL:** http://localhost:3002 (default)
+---
 
-### Credentials
+## First-Launch Setup & Authentication
 
-The dashboard uses secure authentication. Default credentials should be changed in production.
+SimpleNS no longer stores admin credentials in `.env` variables.
 
-- **Username:** `admin` (or value of `ADMIN_USERNAME`)
-- **Password:** *Configured in .env* (value of `ADMIN_PASSWORD`)
+1. **First-Launch Setup (`/setup`):** When no admin account exists in MongoDB, visiting the Dashboard redirects you to `/setup`. Create your admin username and password (`POST /api/auth/setup`), which are salted and hashed in MongoDB.
+2. **Guided Onboarding Tour:** Immediately after setup, the Dashboard guides you through installing your first plugin, configuring provider credentials, setting channel routing, and generating an API key.
+3. **Sign In (`/login`):** Subsequent visits use `/login` with cookie-backed JWT sessions (`JWT_SECRET`, minimum 32 characters in `.env`).
 
-<Callout type="warn">
-  Ensure `AUTH_SECRET` is set in your `.env` file to a secure random string (e.g., `openssl rand -base64 32`) for session security.
+<Callout type="warn" title="Security Note">
+`JWT_SECRET` in `.env` must be at least 32 characters long. Auth endpoints (`/api/auth/*`) are protected by a strict Redis-backed IP rate limiter (`authRateLimiter`).
 </Callout>
 
 ---
 
-## Features
+## Dashboard Pages & Features
 
-### Dashboard Home
+### Dashboard Home (`/dashboard`)
 
-The landing page provides a real-time health overview of your notification service.
+Real-time health overview of your notification system:
+- **Stats Grid:** Total notifications, delivery rate, active queues (pending/processing), and alerts/failed counts.
+- **Channel Cards:** Metrics per active channel (Email, SMS, WhatsApp, Mock, etc.).
+- **Recent Activity:** Live feed of the latest notification events.
 
-- **Stats Grid:**
-  - **Total Notifications:** Aggregate count of all events.
-  - **Delivery Rate:** Percentage of successfully delivered notifications.
-  - **Active Queues:** Count of Pending and Processing items.
-  - **Alerts / Failed:** Indicators for items requiring attention.
-- **Channel Cards:** Scrollable metrics for each active channel (Email, SMS, WhatsApp, etc.), showing traffic distribution.
-- **Recent Activity:** A live feed of the latest notification events.
+### Plugins, Providers & Routing (`/plugins`)
 
-### Events Explorer
+Manage your entire delivery stack without restarting services:
+- **Plugin Catalog & Lifecycle:** Browse, install, change versions, or uninstall plugins from npm (`GET /api/plugins/catalog`).
+- **Custom npm Registry & Scope Auth:** Configure private npm registries or scoped tokens (`NpmAuthService`).
+- **Provider Configuration:** Add multiple provider instances with encrypted credentials and per-provider rate limits.
+- **Channel Routing:** Set default and fallback providers per channel. Changes are saved in MongoDB and hot-reloaded across all API, worker, and processor instances via Redis Pub/Sub.
 
-Navigate to **Events** to browse the complete history of notifications.
+### API Keys (`/keys`)
 
-**Key Features:**
-- **Search:** Filter by Request ID, Email, Phone, or User ID.
-- **Filtering:**
-  - **Status:** Pending, Processing, Delivered, Failed.
-  - **Channel:** Filter by specific channel (e.g., "Email").
-  - **Provider:** Filter by specific provider implementation.
-- **Sorting:** Sort by Created or Updated date (Newest/Oldest).
-- **Details:** Click the "Eye" icon to view full JSON payloads, delivery timelines, and provider responses.
+Create, inspect, and revoke scoped API keys (`POST /api/keys`) for your client applications instead of sharing a single static `NS_API_KEY`.
+- Keys are scoped by permission (e.g., `notification` scope for sending notifications and uploading attachments).
+- Keys are displayed once at creation and stored securely hashed.
 
-### Failed Events
+### Operational Settings (`/settings`)
 
-The **Failed** page is a dedicated workspace for troubleshooting.
+Tune system behavior **live with zero restarts** (persisted in MongoDB and broadcast via Redis Pub/Sub `DynamicConfigService`):
+- **Worker & Outbox:** Poll intervals, batch sizes, claim timeouts.
+- **Retry & Idempotency:** Max retry counts, backoff, idempotency TTL.
+- **Delayed & Recovery:** Poll intervals, stuck thresholds, retention cleanup windows.
+- **Attachments:** Global `max_file_size` (`1 KB`–`500 MB`, default `100 MB`) and `max_file_count` (`1`–`50`, default `10`).
+- **API & Rate Limits:** Batch request limits and Redis-backed IP rate limiter thresholds (`generalRateLimiter` & `authRateLimiter`).
 
-- **Bulk Actions:** Select multiple failed notifications using checkboxes.
-- **Retry:**
-    - **Retry Selected:** Re-queue specific notifications.
-    - **Bulk Retry:** Retry up to 100 failed notifications at once.
-- **Error Analysis:** View precise error messages returned by providers or validation logic.
+### File Storage (`/storage`)
 
-### System Alerts
+Configure object storage for [File Attachments](./file-attachments):
+- Add **MinIO / S3-compatible** storage providers (`endPoint`, `port`, `useSSL`, `accessKey`, `secretKey`, `bucket`, `region`).
+- Test connections before saving and **Activate** one active storage provider at a time.
 
-The **Alerts** page captures operational anomalies that may not be simple failures.
+### Send & Payload Studio (`/send`, `/payload-studio`)
 
-**Alert Types:**
-- **Ghost Delivery:** Notifications marked as delivered but missing provider confirmation.
-- **Stuck Processing:** Notifications remaining in 'processing' state beyond the timeout threshold.
-- **Orphaned Pending:** Items stuck in 'pending' without being picked up by workers.
+- **Send (`/send`):** Visually compose and dispatch test notifications—including an automatic **file attachment uploader** whenever the chosen provider supports attachments.
+- **Payload Studio (`/payload-studio`):** Interactively generate exact JSON request schemas for Single or Batch requests based on your installed plugins.
 
-**Resolution Options:**
-1. **Retry:** Reset the notification to 'pending' for immediate reprocessing.
-2. **Retry with Warning:** Retry but append a warning flag (useful for debugging recursion).
-3. **Bulk Resolution:** Resolve up to 100 alerts simultaneously, with optional warning flags.
+### Templates (`/templates`, `/templates/editor`)
 
-### Payload Studio
+Create, edit, and test reusable notification templates with normalized variable extraction and live preview. See [Notification Templates](./notification-templates).
 
-![Payload Studio](/PayloadStudio.png)
+### Events Explorer (`/events`, `/events/[id]`)
 
-An interactive tool to generate correct API payloads based on your installed plugins.
+Browse and filter all notification events by status, channel, provider, or Request/Recipient ID.
+- Click into any event (`/events/[id]`) to view its full JSON payload, delivery timeline, provider response, and **attached file metadata & download links**.
 
-<Steps>
-<Step>
-**Select Mode**
-Choose between **Single** (one-off) or **Batch** (broadcast) request modes.
-</Step>
-<Step>
-**Configure Channels**
-Select active channels (e.g., Email, SMS). You can also select specific Providers if multiple are configured.
-</Step>
-<Step>
-**Toggle Fields**
-Enable optional fields like `client_name`, `scheduled_at`, or `variables` to see how they fit into the schema.
-</Step>
-<Step>
-**Generate Schema**
-The Studio generates a precise JSON Schema indicating active fields and data types (e.g., `string (email)`). Click **Copy** to use this in your application code.
-</Step>
-</Steps>
+### Failed Events (`/failed`)
+
+Troubleshoot and recover failed deliveries:
+- **Edit & Requeue:** Edit the payload or recipient of a failed notification and requeue it directly from the UI (`edit-failed-notification`).
+- **Bulk Retry:** Select and retry up to 100 failed notifications at once.
+
+### System Alerts & Admin Alert Channels (`/alerts`, `/admin-alerts`)
+
+- **System Alerts (`/alerts`):** Inspect and resolve Ghost Deliveries, Stuck Processing, and Orphaned Pending notifications (single or bulk resolution).
+- **Admin Alert Channels (`/admin-alerts`):** Configure external alert destinations (Discord, Telegram) with encrypted credentials and connection testing.
+
+### Analytics (`/analytics`)
+
+Track delivery trends, channel breakdowns, and failure patterns over time.
 
 ---
 
 ## Troubleshooting
 
-### Login Issues
-If you cannot log in or experience redirect loops:
-1. Verify `ADMIN_USERNAME` and `ADMIN_PASSWORD` in `.env`.
-2. Ensure `AUTH_SECRET` is set.
-3. Check `AUTH_TRUST_HOST=true` if running behind a proxy or in local development.
-4. Clear browser cookies.
+### Login / Setup Issues
+1. Ensure `JWT_SECRET` (32+ characters) is set consistently in `.env`.
+2. Ensure `CORS_ALLOWED_ORIGINS` includes your Dashboard URL (e.g., `http://localhost:3002`).
+3. If you hit `429 Too Many Requests` on `/login` or `/setup`, wait for the `authRateLimiter` window to reset (or adjust it in `/settings` once signed in).
+4. If running behind a reverse proxy (Nginx/Traefik), set `TRUST_PROXY` to the proxy hop count (e.g., `1`) or trusted IP/CIDR—do **not** set `TRUST_PROXY=true`.
 
 ### No Data / Stats
-If the dashboard is empty:
-1. Verify `MONGO_URI` in the dashboard's `.env` matches the API server.
-2. Ensure the API server is writing to the same database.
-3. Check dashboard logs: `docker-compose logs dashboard`.
+1. Verify `MONGO_URI` and `REDIS_URL` match between the API server and Dashboard.
+2. Check container logs: `docker compose logs dashboard api`.

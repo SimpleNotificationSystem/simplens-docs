@@ -1,0 +1,94 @@
+---
+title: Multi-Provider Channel Routing
+description: Configure multiple plugins per channel and multiple credential-isolated provider instances per plugin with cascading error and rate-limit fallbacks.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+import { Steps, Step } from 'fumadocs-ui/components/steps';
+
+<div className="flex gap-2 mb-4">
+  <LLMCopyButton markdownUrl="/docs/core/channel-routing.mdx" />
+  <ViewOptions 
+    markdownUrl="/docs/core/channel-routing.mdx"
+    githubUrl="https://github.com/SimpleNotificationSystem/simplens-docs/blob/main/content/docs/core/channel-routing.mdx"
+  />
+</div>
+
+---
+
+## Overview
+
+One of SimpleNS's core strengths is separating **Channels**, **Plugins**, and **Provider Instances**:
+
+- **Channel** (e.g., `email`, `sms`, `whatsapp`): What kind of notification you are sending.
+- **Plugin** (e.g., `@simplens/resend`, `@simplens/nodemailer-gmail`): An npm package that knows how to talk to a specific service.
+- **Provider Instance** (e.g., `gmail-1`, `gmail-2`, `gmail-3`): A configured instance of a plugin with **its own encrypted credentials**, priority, and rate limits.
+
+Because each provider instance has its own credentials and token-bucket rate limit, you can attach **multiple accounts of the same plugin** (like two Resend API keys or multiple Gmail accounts) *and* **multiple different plugins** to the same channel, then wire them together with **Channel Routing**.
+
+<Mermaid
+  chart="
+flowchart LR
+    C[Channel: email] --> R[Channel Routing<br/>default + fallback chain]
+    R --> P1[Plugin: @simplens/nodemailer-gmail<br/>Provider: gmail-1<br/>SMTP Account A]
+    R --> P2[Plugin: @simplens/nodemailer-gmail<br/>Provider: gmail-2<br/>SMTP Account B]
+    R --> P3[Plugin: @simplens/nodemailer-gmail<br/>Provider: gmail-3<br/>SMTP Account C]
+
+    style C fill:#3b82f6,stroke:#2563eb,color:#fff
+    style R fill:#8b5cf6,stroke:#7c3aed,color:#fff
+    style P1 fill:#22c55e,stroke:#16a34a,color:#fff
+    style P2 fill:#22c55e,stroke:#16a34a,color:#fff
+    style P3 fill:#22c55e,stroke:#16a34a,color:#fff
+"/>
+
+---
+
+## Real-World Use Case: Multiple Accounts as Fallbacks
+
+Suppose your free/tier Gamil account (`gmail-1`) has a daily rate limit of 500 emails per day, or occasionally returns an error. With SimpleNS, you can:
+
+<Steps>
+<Step>
+**Install Plugins Once**
+In **Dashboard → Plugins (`/plugins`)**, install `@simplens/nodemailer-gmail`.
+</Step>
+<Step>
+**Create Multiple Provider Instances**
+- Create `gmail-1`, `gmail-2` and `gmail-3` from `@simplens/nodemailer-gmail` plugin and configure 3 different SMTP credentials.
+</Step>
+<Step>
+**Configure Channel Routing**
+In **Channel Routing** for `email`:
+- **Default Provider:** `gmail-1`
+- **Fallback Chain (`fallback_provider_ids`):** `gmail-2` → `gmail-3`
+- **Kafka Partitions:** `6` (default)
+</Step>
+</Steps>
+
+Your application keeps sending the exact same `POST /api/notification` request with `"channel": ["email"]`—SimpleNS handles failover automatically with zero code changes.
+
+---
+
+## How Cascading Failover Works
+
+SimpleNS protects delivery across three failure modes:
+
+| Scenario | What SimpleNS Does |
+| :--- | :--- |
+| **Provider hits rate limit** | Before dispatch, SimpleNS checks token buckets across `[default_provider_id, ...fallback_provider_ids]` in order. If `gmail-1` is rate-limited, SimpleNS **immediately** fails over to `gmail-2` (or `gmail-3`) and delivers without waiting. It only delays the notification if **all** providers in the cascade are rate-limited. |
+| **Non-retryable error** (e.g., invalid key / `4xx` rejection) | SimpleNS immediately cascades through the remaining `fallback_provider_ids` in order (checking rate limits and schema compatibility) until one succeeds. |
+| **Retryable error** (e.g., `5xx` / network timeout) | SimpleNS retries the current provider with exponential backoff. Once `retry_count + 1 > MAX_RETRY_COUNT`, it hands off asynchronously to the next provider in `fallback_provider_ids` with a fresh retry budget (`retry_count = 0`). |
+
+---
+
+## Explicit `provider` Override Rules
+
+When sending a notification, you can optionally pass `provider: ["<provider-id>"]` in the request body:
+
+- **Only providers configured in that channel's routing** (`default_provider_id` or `fallback_provider_ids`) are eligible.
+- If you pass a provider ID that is **not** in that channel's routing (even if the provider is enabled and active), SimpleNS **does not use it** and routes to `default_provider_id` instead.
+- If the explicit provider **is** in `fallback_provider_ids`, SimpleNS starts there and cascades only to providers *after* it in the chain.
+
+<Callout type="tip" title="Zero-Restart Sync">
+Every provider instance and channel routing update is saved in MongoDB (with encrypted credentials) and hot-reloaded across all API, worker, and processor containers via Redis Pub/Sub.
+</Callout>

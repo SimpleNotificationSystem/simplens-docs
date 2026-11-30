@@ -38,11 +38,11 @@ import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
   </Accordion>
   
   <Accordion title="Plugin Installation Errors">
-    **Symptoms:** `npm run plugin:install` fails.
+    **Symptoms:** Installing a plugin in **Dashboard → Plugins (`/plugins`)** or `/api/plugins/install` fails.
     
-    - Verify `.plugins/` directory permissions.
-    - Try clearing cache: `npm cache clean --force`.
-    - Manually install: `cd .plugins && npm install <package>`.
+    - Check API server and processor logs (`docker compose logs api notification_processor`).
+    - Ensure the container has network access to npm (or configure private registry/scope credentials in **npm Auth**).
+    - Verify `.plugins/` directory permissions if running with a custom volume mount.
   </Accordion>
 </Accordions>
 
@@ -60,9 +60,9 @@ import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
   <Accordion title="Retries Exhausted">
     **Status is 'failed' with max retries.**
     
-    - **Invalid Credentials:** Check provider keys in `.env`.
+    - **Invalid Credentials:** Check the provider's credentials in **Dashboard → Plugins (`/plugins`)** (stored encrypted in MongoDB).
     - **Rate Limit:** Provider might be blocking IP.
-    - **Action:** Fix credential, then use **Dashboard > Failed Events > Retry**.
+    - **Action:** Fix credentials or edit the notification payload, then retry from **Dashboard → Failed Events (`/failed`)**.
   </Accordion>
 
   <Accordion title="Fallback handoff not happening after retries exhausted">
@@ -94,10 +94,11 @@ import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
 ## Dashboard Issues
 
 <Accordions>
-  <Accordion title="Cannot Login">
-    - Verify `ADMIN_PASSWORD` in `.env`.
-    - Ensure `AUTH_SECRET` is set.
-    - Check if `HTTPS_COOKIE=true` while using an HTTP connection (e.g., local development). Set `HTTPS_COOKIE=false` in `.env` if not using HTTPS.
+  <Accordion title="Cannot Login or Rate Limited on /setup / /login">
+    - Ensure `JWT_SECRET` (at least 32 characters) is set in `.env`.
+    - Verify `CORS_ALLOWED_ORIGINS` includes your Dashboard origin (e.g., `http://localhost:3002`).
+    - If you receive `429 Too Many Requests`, the Redis-backed `authRateLimiter` has temporarily throttled attempts—wait for the window to expire.
+    - Behind a reverse proxy, set `TRUST_PROXY` to a hop count (e.g., `1`) or trusted IP/CIDR—never `true`.
     - Clear browser cookies for `localhost:3002`.
   </Accordion>
   
@@ -110,7 +111,7 @@ import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
 ## Debugging
 
 ### Enable Debug Mode
-Set `LOG_LEVEL=debug` in your `.env` file and restart services.
+Update the log level live in **Dashboard → Settings (`/settings`)** (zero restarts), or set `LOG_LEVEL=debug` in `.env` for bootstrap logs.
 
 ### Grafana Logs (Loki)
 1. Open `http://localhost:3001`
@@ -137,20 +138,19 @@ Set `LOG_LEVEL=debug` in your `.env` file and restart services.
     3. **Network**: Confirm machines can reach each other: `ping 192.168.1.100`
   </Accordion>
 
-  <Accordion title="Config Generator CLI errors">
-    **`npx @simplens/config-gen` fails or produces incorrect output.**
+  <Accordion title="Plugin install or hot-reload fails">
+    **SimpleNS starts but plugins fail to install or sync across services.**
     
-    - **Network**: CLI needs internet access to fetch plugin manifests from registry.
-    - **Node version**: Requires Node.js 18+.
-    - **Regenerate**: Try `npx @simplens/config-gen generate @simplens/mock --stdout` to verify output.
+    1. **Check logs**: `docker compose logs api notification_processor`
+    2. **Private registries**: If using a private npm package, verify your registry/scope token in **Dashboard → Plugins** (`NpmAuthService`).
+    3. **Redis Pub/Sub**: Ensure `REDIS_URL` is identical across API, workers, and processors so `PluginSyncService` can broadcast updates.
   </Accordion>
 
-  <Accordion title="Plugin auto-install fails on startup">
-    **SimpleNS starts but plugins don't load.**
-    
-    1. **Verify config**: Check `simplens.config.yaml` exists and is valid YAML.
-    2. **Check logs**: `docker compose logs notification_processor`
-    3. **Permissions**: Ensure `.plugins/` directory is writable.
-    4. **Network**: Container needs npm registry access for first-time install.
+  <Accordion title="SSRF or File Attachment errors">
+    **Webhook/alert URLs are blocked or attachment uploads fail.**
+
+    1. **SSRF Protection**: In `NODE_ENV=production`, `safe-outbound-url` blocks private/loopback IPs (`localhost`, `127.0.0.1`, `10.x.x.x`) on `webhook_url` and alert channels. Use a public HTTPS endpoint.
+    2. **Storage not active**: Verify a MinIO/S3 storage provider is saved, tested, and **Activated** in **Dashboard → Storage (`/storage`)**.
+    3. **Size/MIME limits**: Check global limits in **Dashboard → Settings (`/settings`)** and per-provider attachment settings.
   </Accordion>
 </Accordions>

@@ -30,13 +30,16 @@ No installation is required when using `npx`.
 
 ## Credentials Required
 
-To connect, clients need to provide the following headers or environment variables. The server is stateless and verifies these on every request.
+To connect, clients only need your **Core API URL** and **API Key**—no Dashboard URL is required because all management and notification APIs run in the Core API service.
 
-| Header Name | Environment Variable (Stdio) | Description |
-| :--- | :--- | :--- |
-| `X-SimpleNS-API-Key` | `NS_API_KEY` | Your SimpleNS secure API Key |
-| `X-SimpleNS-Core-URL` | `SIMPLENS_CORE_URL` | Public URL of the core engine (api) |
-| `X-SimpleNS-Dashboard-URL` | `SIMPLENS_DASHBOARD_URL` | Public URL of the dashboard|
+| Header Name (HTTP) | Environment Variable (`--stdio`) | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `X-SimpleNS-API-Key` | `NS_API_KEY` | Yes | Your SimpleNS API key (created in **Dashboard → API Keys (`/keys`)**) |
+| `X-SimpleNS-Core-URL` | `SIMPLENS_CORE_URL` | HTTP: Yes / Stdio: Optional (`http://localhost:3000`) | Base URL of the SimpleNS Core API service |
+
+<Callout type="info" title="Streamable HTTP Endpoints">
+When running `npx -y @simplens/mcp`, the server listens on `PORT` (default `3001`) and exposes `/mcp` and `GET /health`.
+</Callout>
 
 ---
 
@@ -58,8 +61,7 @@ Copy the appropriate configuration for your tool.
                 "url": "http://localhost:3001/mcp",
                 "headers": {
                     "X-SimpleNS-API-Key": "your-ns-api-key",
-                    "X-SimpleNS-Core-URL": "http://localhost:3000",
-                    "X-SimpleNS-Dashboard-URL": "http://localhost:3002"
+                    "X-SimpleNS-Core-URL": "http://localhost:3000"
                 }
             }
         },
@@ -79,8 +81,7 @@ Copy the appropriate configuration for your tool.
                 "args": ["-y", "@simplens/mcp", "--stdio"],
                 "env": {
                     "NS_API_KEY": "your-local-api-key",
-                    "SIMPLENS_CORE_URL": "http://localhost:3000",
-                    "SIMPLENS_DASHBOARD_URL": "http://localhost:3002"
+                    "SIMPLENS_CORE_URL": "http://localhost:3000"
                 }
             }
         },
@@ -100,8 +101,7 @@ Copy the appropriate configuration for your tool.
                 "serverUrl": "http://localhost:3001/mcp",
                 "headers": {
                     "X-SimpleNS-API-Key": "your-ns-api-key",
-                    "X-SimpleNS-Core-URL": "http://localhost:3000",
-                    "X-SimpleNS-Dashboard-URL": "http://localhost:3002"
+                    "X-SimpleNS-Core-URL": "http://localhost:3000"
                 }
             }
         }
@@ -120,8 +120,7 @@ Copy the appropriate configuration for your tool.
                 "args": ["-y", "@simplens/mcp", "--stdio"],
                 "env": {
                     "NS_API_KEY": "your-local-api-key",
-                    "SIMPLENS_CORE_URL": "http://localhost:3000",
-                    "SIMPLENS_DASHBOARD_URL": "http://localhost:3002"
+                    "SIMPLENS_CORE_URL": "http://localhost:3000"
                 }
             }
         }
@@ -136,7 +135,7 @@ Copy the appropriate configuration for your tool.
     ```toml
     [mcp_servers.simplens]
     url = "http://localhost:3001/mcp"
-    http_headers = { "X-SimpleNS-API-Key" = "your-ns-api-key", "X-SimpleNS-Core-URL" = "http://localhost:3000", "X-SimpleNS-Dashboard-URL" = "http://localhost:3002" }
+    http_headers = { "X-SimpleNS-API-Key" = "your-ns-api-key", "X-SimpleNS-Core-URL" = "http://localhost:3000" }
     ```
 
     ### Stdio
@@ -151,7 +150,6 @@ Copy the appropriate configuration for your tool.
     [mcp_servers.simplens.env]
     NS_API_KEY = "your-local-api-key"
     SIMPLENS_CORE_URL = "http://localhost:3000"
-    SIMPLENS_DASHBOARD_URL = "http://localhost:3002"
     ```
   </Tab>
 </Tabs>

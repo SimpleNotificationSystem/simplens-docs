@@ -59,7 +59,7 @@ Plugins serve several critical functions within the SimpleNS ecosystem:
   </Accordion>
   
   <Accordion title={<><ArrowLeftRight className="inline w-5 h-5 mr-2" />Hot-Swappable Providers</>}>
-    Add, remove, or update providers without touching your application code. Just update `simplens.config.yaml` and restart.
+    Add, remove, or update providers without touching your application code or restarting containers—manage everything live in **Dashboard → Plugins (`/plugins`)**.
   </Accordion>
   
   <Accordion title={<><Scale className="inline w-5 h-5 mr-2" />Fallback & Priority</>}>
@@ -84,29 +84,18 @@ Every plugin follows a consistent lifecycle managed by the SimpleNS core:
 <Steps>
   <Step>
     ### Installation
-    Use the `@simplens/config-gen` CLI to generate plugin configuration:
-    
-    ```bash
-    # Generate config for a plugin
-    npx @simplens/config-gen generate @simplens/nodemailer-gmail
-    
-    # Add to existing config
-    npx @simplens/config-gen gen @simplens/mock -c simplens.config.yaml
-    
-    # List available plugins
-    npx @simplens/config-gen list --official
-    ```
-    
-    This creates `simplens.config.yaml` with the plugin configuration. You'll need to set the required environment variables in `.env`.
-    
+    Open **Dashboard → Plugins (`/plugins`)** (or use the `/api/plugins/*` APIs) to browse the plugin catalog (`GET /api/plugins/catalog`) and install official or community npm packages.
+
+    If you host private plugins, configure custom npm registry/scope tokens via **npm Auth** (`NpmAuthService`) right in the Dashboard.
+
     <Callout type="info">
-    SimpleNS automatically installs plugins to `.plugins/` on startup based on your `simplens.config.yaml`.
+    Installed plugins, encrypted provider credentials, and channel routings are stored in MongoDB and **hot-reloaded with zero restarts** across all API, worker, and processor containers via Redis Pub/Sub (`PluginSyncService`, `ProviderManagerService`, `ChannelRoutingService`).
     </Callout>
   </Step>
   
   <Step>
     ### Initialization
-    The plugin's `initialize()` method is called with resolved credentials and optional configuration from environment variables.
+    The plugin's `initialize()` method is called with its decrypted credentials and optional configuration.
   </Step>
   
   <Step>
@@ -167,82 +156,27 @@ SimpleNS provides official, production-ready plugins maintained by the core team
 
 ---
 
-## Configuration Example
+## Plugins vs. Provider Instances
 
-Plugins are configured in your `simplens.config.yaml`:
+SimpleNS separates **Plugins** from **Provider Instances** so you can scale and isolate credentials cleanly:
 
-<Tabs items={['Basic Setup', 'With Fallback']}>
-  <Tab value="Basic Setup">
-    ```yaml title="simplens.config.yaml"
-    providers:
-      - package: "@simplens/nodemailer-gmail"
-        id: "gmail-primary"
-        credentials:
-          EMAIL_USER: ${EMAIL_USER}
-          EMAIL_PASS: ${EMAIL_PASS}
-        options:
-          priority: 10
-          rateLimit:
-            maxTokens: 100
-            refillRate: 50
-
-    channels:
-      email:
-        default: "gmail-primary"
-    ```
-  </Tab>
-  
-  <Tab value="With Fallback">
-    ```yaml title="simplens.config.yaml"
-    providers:
-      - package: "@simplens/nodemailer-gmail"
-        id: "gmail-primary"
-        credentials:
-          EMAIL: ${GMAIL_EMAIL}
-          APP_PASSWORD: ${GMAIL_APP_PASSWORD}
-        options:
-          priority: 10
-
-      - package: "<fallback_provider_npm_package_name>"
-        id: "email-fallback"
-        credentials: {}
-        options:
-          priority: 1
-
-    channels:
-      email:
-        default: "gmail-primary"
-        fallback: "email-fallback"
-    ```
-  </Tab>
-</Tabs>
-
-<Callout type="tip" title="Environment Variables">
-  Use `${VAR_NAME}` syntax in credentials to reference environment variables. SimpleNS resolves these at runtime, keeping secrets out of config files.
-</Callout>
+- **Plugin:** The npm package (e.g., `@simplens/resend`, `@simplens/nodemailer-gmail`) installed in SimpleNS.
+- **Provider Instance:** A named configuration of a plugin with its own **encrypted credentials**, priority, and rate limit (e.g., `resend-acct-1` and `resend-acct-2` using different API keys on the same `@simplens/resend` plugin).
+- **Channel Routing:** Chains your provider instances into a `default` + ordered `fallback_provider_ids` list per channel, enabling automatic failover on both errors and rate limits. See [Multi-Provider Channel Routing](/docs/core/channel-routing).
 
 ---
 
-## Installing Plugins
+## Managing Plugins & Providers
 
-Plugins are **auto-installed** when you start SimpleNS with a configured `simplens.config.yaml`.
+Everything is managed live in **Dashboard → Plugins (`/plugins`)**:
 
-### Using Config Generator CLI
+1. **Install / Upgrade / Uninstall:** Install packages from npm, switch versions, or uninstall plugins without restarting containers.
+2. **Provider Instances:** Create one or more provider instances per plugin with encrypted credentials, priority, rate limits (`maxTokens`, `refillRate`), and optional file attachment overrides.
+3. **Channel Routing:** Assign a `default` and optional `fallback` provider for each channel (e.g., `email` → `gmail-primary`, fallback `resend-backup`).
 
-```bash
-# Generate config for single or multiple plugins
-npx @simplens/config-gen generate @simplens/nodemailer-gmail
-npx @simplens/config-gen gen @simplens/mock @simplens/nodemailer-gmail
-
-# Add to existing config
-npx @simplens/config-gen gen @simplens/nodemailer-gmail -c simplens.config.yaml
-
-# List available plugins
-npx @simplens/config-gen list --official
-npx @simplens/config-gen list --community
-```
-
-Plugins are installed to the `.plugins/node_modules/` directory, keeping them separate from your core dependencies.
+<Callout type="tip" title="Upgrading from simplens.config.yaml?">
+If your MongoDB collections are empty on startup and a legacy `simplens.config.yaml` exists, `YamlMigrator` automatically imports your providers, credentials, and channel routings into MongoDB.
+</Callout>
 
 ---
 

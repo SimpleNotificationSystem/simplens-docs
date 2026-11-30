@@ -27,6 +27,7 @@ The system is built on an **extensible provider registry** pattern, making it ea
 ### Key Features
 
 - **Encrypted credentials** — Channel configurations are stored with AES-256-GCM encryption
+- **SSRF protection** — Outbound alert webhooks and test endpoints are validated with `safe-outbound-url` / `safe-http-client` in production
 - **Alert filtering** — Choose which alert types each channel receives
 - **Throttling** — Built-in 5-minute throttle window prevents alert storms
 - **Fire-and-forget** — Alert delivery never blocks core notification processing

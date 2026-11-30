@@ -1,7 +1,9 @@
 ---
 title: Configuration
-description: Complete reference for environment variables and configuration files.
+description: Reference for bootstrap environment variables (.env) and live dynamic operational settings.
 ---
+
+import { Callout } from 'fumadocs-ui/components/callout';
 
 <div className="flex gap-2 mb-4">
   <LLMCopyButton markdownUrl="/docs/core/configuration.mdx" />
@@ -13,213 +15,90 @@ description: Complete reference for environment variables and configuration file
 
 ---
 
-## Environment Variables
+## How Configuration Works in SimpleNS
 
-All services are configured via the `.env` file. Copy `.env.example` to `.env` and configure the required variables.
+SimpleNS splits configuration into two clear layers:
 
-<Callout type="info">
-For self-hosting and deployment scenarios, see the [Self-Hosting Guide](./self-hosting) for complete connection URL examples.
+1. **Bootstrap Environment Variables (`.env`)**: Only the minimal connection, security, and server startup settings needed to boot the containers.
+2. **Dynamic Operational Settings (MongoDB + Dashboard `/settings`)**: Worker intervals, retry counts, rate limits, attachment limits, and cleanup retention windows. These are stored in MongoDB and hot-reloaded across all services via Redis Pub/Sub (`DynamicConfigService`) with **zero restarts**.
+
+<Callout type="info" title="Where did plugin YAML and env-var admin passwords go?">
+Plugins, provider credentials, channel routing, and admin credentials now live in MongoDB and are managed through the **Admin Dashboard** (`/setup`, `/plugins`, `/keys`, `/settings`).
 </Callout>
 
-### Infrastructure Host Configuration
+---
+
+## Bootstrap Environment Variables (`.env`)
+
+Copy `.env.example` to `.env` (or let `npx @simplens/onboard` generate it).
+
+### Core Connection & Server Variables
 
 | Variable | Default | Description |
-|:--- |:--- |:--- |
-| `INFRA_HOST` | `host.docker.internal` | Set to infrastructure machine's IP for distributed deployments. Leave unset for same-system deployment. |
-| `NODE_ENV` | `development` | Set to `production` for production deployments. |
+| :--- | :--- | :--- |
+| `PORT` | `3000` | Port for the core API server. |
+| `MONGO_URI` | **Required** | MongoDB connection string with replica set (e.g., `mongodb://mongo:27017/simplens?replicaSet=rs0`). |
+| `REDIS_URL` | **Required** | Redis connection URL (e.g., `redis://redis:6379`). |
+| `BROKERS` | **Required** | Comma-separated Kafka broker list (e.g., `kafka:9092`). |
+| `BASE_PATH` | `""` | Optional URL base path prefix when hosting behind a reverse proxy. |
+| `NODE_ENV` | `development` | Set to `production` in production deployments (enforces strict SSRF and security checks). |
 
-<Callout type="tip">
-**When to set `INFRA_HOST`**: Only set this when infrastructure services (MongoDB, Kafka, Redis, Loki) run on a different machine than application services. For single-machine deployments, leave it unset.
+### Security & Networking Variables
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `JWT_SECRET` | **Required** | Secret key for signing admin JWT/cookie sessions. **Must be at least 32 characters.** |
+| `CORS_ALLOWED_ORIGINS` | **Default-deny** | Comma-separated list of allowed origins (e.g., `http://localhost:3002`). Requests from unlisted origins are blocked. |
+| `TRUST_PROXY` | `false` | Reverse proxy trust setting for Express IP resolution (e.g., `1` for 1 proxy hop, or a CIDR/IP). **Rejects `true`** to prevent IP spoofing. |
+| `ADMIN_ALERT_ENCRYPTION_KEY` | Auto-generated | 32-byte key used to encrypt provider, storage, and admin alert credentials in MongoDB. Set explicitly in production. |
+
+<Callout type="warn" title="TRUST_PROXY & Rate Limiting">
+Never set `TRUST_PROXY=true`. SimpleNS rejects `true` at startup because permissive proxy trust lets clients spoof `X-Forwarded-For` headers and bypass IP rate limiting. Use a hop count (`1`) or explicit IP/subnet instead.
 </Callout>
 
-### Connection URLs
+### Logging Variables
 
 | Variable | Default | Description |
-|:--- |:--- |:--- |
-| `MONGO_URI` | — | MongoDB connection string. Must include `replicaSet=rs0`. Example: `mongodb://host:27017/simplens?replicaSet=rs0` |
-| `BROKERS` | — | Kafka brokers list. Example: `host:9092` |
-| `REDIS_URL` | — | Redis connection URL. Example: `redis://host:6379` |
-| `LOKI_URL` | — | Loki URL for logging. Example: `http://host:3100` |
+| :--- | :--- | :--- |
+| `LOKI_URL` | `http://localhost:3100` | Loki URL for centralized log aggregation. |
+| `LOG_LEVEL` | `info` | Log verbosity: `debug`, `info`, `warn`, `error`. |
+| `LOG_TO_FILE` | `true` | Write logs to local rotating log files. |
 
-**Connection URL Examples by Deployment Type:**
-
-| Deployment | Example URLs |
-|:--- |:--- |
-| Same-system | `mongodb://host.docker.internal:27017/simplens?replicaSet=rs0` |
-| Distributed (infra at `192.168.1.100`) | `mongodb://192.168.1.100:27017/simplens?replicaSet=rs0` |
-| Cloud | Provider-specific connection strings (e.g., MongoDB Atlas, Confluent) |
-
-### API Server
+### Scaling & Worker Identity
 
 | Variable | Default | Description |
-|:--- |:--- |:--- |
-| `NS_API_KEY` | **Required** | Secure token for API authentication. Generate via: `openssl rand -base64 32` |
-| `PORT` | `3000` | Port for the API server. |
-| `MAX_BATCH_REQ_LIMIT` | `1000` | Maximum items allowed in a single batch request. |
+| :--- | :--- | :--- |
+| `WORKER_ID` | Auto-generated | Optional unique identifier for a worker/processor instance. |
+| `PROCESSOR_CHANNEL` | `all` | Process all channels (`all`) or dedicate a processor container to one channel (e.g., `email`). |
+| `DELAYED_PARTITION` | `1` | Kafka partitions for `delayed_notification`. |
+| `NOTIFICATION_STATUS_PARTITION` | `1` | Kafka partitions for `notification_status`. |
 
-### Kafka Partitions
-
-| Variable | Default | Description |
-|:--- |:--- |:--- |
-| `DELAYED_PARTITION` | `1` | Number of partitions for `delayed_notification` topic. |
-| `NOTIFICATION_STATUS_PARTITION` | `1` | Number of partitions for `notification_status` topic. |
-
-<Callout type="info">
-**Channel-Specific Partitions**: For each channel defined in `simplens.config.yaml`, add a `{CHANNEL}_PARTITION` variable (e.g., `EMAIL_PARTITION=5`, `SMS_PARTITION=3`). Topic name will be `{channel}_notification`.
+<Callout type="info" title="Per-Channel Kafka Partitions">
+Channel-specific Kafka partitions (e.g., `email_notification`, `sms_notification`) are **not** set in `.env`. They are configured dynamically in **Dashboard → Channel Routing** when configuring a channel (default: **`6`** partitions).
 </Callout>
 
-### Plugin System
+---
 
-| Variable | Default | Description |
-|:--- |:--- |:--- |
-| `SIMPLENS_CONFIG_PATH` | `./simplens.config.yaml` | Path to plugin configuration file. |
-| `PROCESSOR_CHANNEL` | `all` | Process all channels or specify one: `email`, `sms`, etc. |
+## Dynamic Operational Settings (Dashboard `/settings`)
 
-### Background Worker
+All runtime operational parameters are edited live in **Dashboard → Settings (`/settings`)** (or via `/api/settings`). Changes take effect immediately across API servers, workers, and processors.
 
-| Variable | Default | Description |
-|:--- |:--- |:--- |
-| `WORKER_ID` | Auto-generated | Unique worker ID. Auto-generated UUID if not set. |
-| `OUTBOX_POLL_INTERVAL_MS` | `5000` | Poll MongoDB outbox every 5 seconds. |
-| `OUTBOX_CLEANUP_INTERVAL_MS` | `60000` | Cleanup published entries every 60 seconds. |
-| `OUTBOX_BATCH_SIZE` | `100` | Process 100 outbox entries per poll. |
-| `OUTBOX_RETENTION_MS` | `300000` | Keep published entries for 5 minutes before cleanup. |
-| `OUTBOX_CLAIM_TIMEOUT_MS` | `30000` | Claim timeout for crashed workers (30 seconds). |
+### Categories & Key Parameters
 
-### Retry & Idempotency
+| Category | Key Settings | Defaults & Notes |
+| :--- | :--- | :--- |
+| **Worker / Outbox** | Poll interval, batch size, claim timeout, retention | Controls MongoDB transactional outbox publishing to Kafka. |
+| **Retry & Idempotency** | Max retry count, processing TTL, idempotency TTL | Controls exponential backoff retries and `request_id` deduplication. |
+| **Delayed Queue** | Delayed poll interval, batch size, max poller retries | Controls Redis scheduled/retry queue polling. |
+| **Recovery & Cleanup** | Recovery poll interval, stuck thresholds, retention windows | Includes `cleanup_delivered_attachments_retention_ms` (min `60000` ms, default `86400000` / 24h; `0` or `null` disables). |
+| **Attachments** | `max_file_size`, `max_file_count` | `max_file_size`: `1 KB`–`500 MB` (default `100 MB`). `max_file_count`: `1`–`50` (default `10`). |
+| **API & Rate Limits** | Batch request limit, `generalRateLimiter`, `authRateLimiter` | Live-tunable Redis-backed IP rate limits for general API traffic and strict auth endpoints. |
 
-| Variable | Default | Description |
-|:--- |:--- |:--- |
-| `IDEMPOTENCY_TTL_SECONDS` | `86400` | Keep idempotency keys for 24 hours (request ID deduplication). |
-| `MAX_RETRY_COUNT` | `5` | Maximum retry attempts before marking as failed. |
-| `PROCESSING_TTL_SECONDS` | `120` | Processing lock held for 2 minutes. |
+---
 
-### Delayed Notifications
+## Legacy YAML Migration (`YamlMigrator`)
 
-| Variable | Default | Description |
-|:--- |:--- |:--- |
-| `DELAYED_POLL_INTERVAL_MS` | `1000` | Poll Redis delay queue every 1 second. |
-| `DELAYED_BATCH_SIZE` | `10` | Fetch 10 due events per poll. |
-| `MAX_POLLER_RETRIES` | `3` | Max retries for delayed processor before marking failed. |
-
-### Recovery Service
-
-| Variable | Default | Description |
-|:--- |:--- |:--- |
-| `RECOVERY_POLL_INTERVAL_MS` | `60000` | Run recovery checks every 1 minute. |
-| `PROCESSING_STUCK_THRESHOLD_MS` | `300000` | Mark notification as stuck after 5 minutes in processing. |
-| `PENDING_STUCK_THRESHOLD_MS` | `300000` | Mark notification as orphaned after 5 minutes in pending. |
-| `RECOVERY_BATCH_SIZE` | `50` | Process 50 stuck notifications per poll. |
-| `RECOVERY_CLAIM_TIMEOUT_MS` | `60000` | Claim timeout for recovery worker (1 minute). |
-
-### Cleanup (part of Recovery Service)
-
-| Variable | Default | Description |
-|:--- |:--- |:--- |
-| `CLEANUP_RESOLVED_ALERTS_RETENTION_MS` | `86400000` | Keep resolved alerts for 24 hours. |
-| `CLEANUP_PROCESSED_STATUS_OUTBOX_RETENTION_MS` | `86400000` | Keep processed status outbox entries for 24 hours. |
-
-### Logging (Grafana/Loki)
-
-| Variable | Default | Description |
-|:--- |:--- |:--- |
-| `LOKI_URL` | `http://localhost:3100` | Loki URL for log aggregation. Skip if using docker-compose. |
-| `LOG_LEVEL` | `info` | Log level: `debug`, `info`, `warn`, `error`. |
-| `LOG_TO_FILE` | `true` | Enable file logging. |
-
-### Admin Dashboard
-
-| Variable | Default | Description |
-|:--- |:--- |:--- |
-| `AUTH_SECRET` | **Required** | Session encryption key for NextAuth. Generate via: `openssl rand -base64 32` |
-| `ADMIN_USERNAME` | `admin` | Dashboard admin username. |
-| `ADMIN_PASSWORD` | **Required** | Dashboard admin password. Use a strong password. |
-| `AUTH_TRUST_HOST` | `true` | Trust host for auth. Required if running behind proxy or locally. |
-| `HTTPS_COOKIE` | `true` | Set to `true` to require HTTPS for dashboard session cookies. Set to `false` for HTTP (e.g., local development). |
-| `API_BASE_URL` | `http://localhost:3000` | Notification service API URL. |
-| `WEBHOOK_HOST` | `localhost` | Webhook host for callbacks. |
-| `WEBHOOK_PORT` | `3002` | Dashboard webhook port. |
-| `DASHBOARD_PORT` | `3002` | Dashboard HTTP server port. |
-
-### Plugin-Specific Variables
-
-#### Channel Partitions
-Each channel in your `simplens.config.yaml` requires a partition configuration:
-
-```bash
-# Format: {CHANNEL}_PARTITION=<number>
-MOCK_PARTITION=1
-EMAIL_PARTITION=5
-SMS_PARTITION=3
-WHATSAPP_PARTITION=2
-```
-
-#### Plugin Credentials
-
-Credentials depend on the plugins you've installed. Example for `@simplens/nodemailer-gmail`:
-
-```bash
-EMAIL_USER=your-email@gmail.com
-EMAIL_PASS=your-gmail-app-password  # NOT your regular password!
-```
-
-<Callout type="warn">
-Check each plugin's documentation for required environment variables. Plugin credentials are referenced in `simplens.config.yaml` using `${VAR_NAME}` syntax.
-</Callout>
-
-## Plugin Configuration
-
-The `simplens.config.yaml` file defines your active providers and routing logic. This file is generated by the `@simplens/config-gen` CLI.
-
-```bash
-# Generate config for a plugin
-npx @simplens/config-gen generate @simplens/nodemailer-gmail
-
-# Add to existing config
-npx @simplens/config-gen generate @simplens/mock -c simplens.config.yaml
-```
-
-### Configuration Structure
-
-```yaml title="simplens.config.yaml"
-# ============================================
-# SimpleNS Configuration
-# Generated by @simplens/config-gen
-# ============================================
-
-providers:
-  - package: "@simplens/nodemailer-gmail"
-    id: nodemailer-gmail
-    credentials:
-      EMAIL_USER: ${EMAIL_USER}  # Required - set in .env
-      EMAIL_PASS: ${EMAIL_PASS}  # Required - set in .env
-    optionalConfig:
-      EMAIL_FROM: ${EMAIL_FROM}  # Optional - set in .env
-    options:
-      priority: 1  # Higher = preferred
-      rateLimit:
-        maxTokens: 100
-        refillRate: 10
-
-channels:
-  email:
-    default: nodemailer-gmail
-    # fallback: sendgrid  # If multiple providers for same channel
-```
-
-### Scaling Configuration
-
-To increase throughput, you can scale specific components. ensure your **Kafka Partitions** match your consumer count.
-
-**1. Update Partitions:**
-```bash
-# In .env
-EMAIL_PARTITION=10
-SMS_PARTITION=5
-```
-
-**2. Scale Processors:**
-```bash
-# Docker Compose
-docker-compose up -d --scale notification-processor=10
-```
+If you are upgrading from an older version of SimpleNS that used `simplens.config.yaml` and `@simplens/config-gen`:
+- On startup, **`YamlMigrator`** checks if your MongoDB plugin/provider/routing collections are empty.
+- If they are empty and a legacy `simplens.config.yaml` is present, `YamlMigrator` automatically imports your providers, credentials, and channel routings into MongoDB.
+- After migration, manage all plugins and providers from **Dashboard → Plugins (`/plugins`)**.

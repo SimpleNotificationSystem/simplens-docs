@@ -13,17 +13,69 @@ description: Explore the capabilities exposed by the SimpleNS MCP Server.
 
 ---
 
-The MCP server exposes the following capabilities to connected AI clients. Ensure your frontend documentation lists these so users know what they can do.
+The SimpleNS MCP Server exposes the following tools to connected AI clients.
 
-## Tools (Functions)
+## Notifications & Schemas
 
 | Tool Name | Description |
 | :--- | :--- |
-| **`send_notification`** | Send a single notification via any configured channel. Supports templates and inline content. |
-| **`send_batch_notification`** | Send batch notifications to multiple recipients. Supports templates and inline content. |
-| **`get_send_schema`** | Get the full request schema with examples — call this before sending if unsure about the format. |
-| **`list_plugins`** | List installed plugins, channels, and their schemas. |
-| **`find_failures`** | Find failed notifications with filters (channel, date range, search term). Useful for debugging specific issues. |
-| **`retry_failure`** | Retry a specific failed notification by ID. Can be combined with `find_failures` for bulk retries. |
-| **`list_alerts`** | List unresolved system alerts (ghost delivery, stuck processing). |
-| **`resolve_alert`** | Dismiss a specific system alert. |
+| **`send_notification`** | Send a single notification via any configured channel (supports templates, inline content, and attachments). |
+| **`send_batch_notification`** | Send batch notifications to multiple recipients. |
+| **`get_send_schema`** | Get the full request schema with examples for your installed providers. |
+| **`list_notifications`** | Query notifications with filters. |
+| **`get_recent_notifications`** | Fetch recent notification events. |
+| **`get_notification_by_id`** | Inspect a single notification's payload, status, and delivery details. |
+| **`delete_notification`** | Delete a notification record. |
+
+## Failures & System Alerts
+
+| Tool Name | Description |
+| :--- | :--- |
+| **`find_failures`** | Find failed notifications with filters (channel, date range, search term). |
+| **`retry_failure`** | Retry a failed notification by ID. |
+| **`edit_failed_notification`** | Edit a failed notification's payload/recipient and requeue it for delivery. |
+| **`list_alerts`** | List unresolved system alerts (ghost delivery, stuck processing, orphaned pending). |
+| **`resolve_alert_with_retry`** | Resolve an alert and retry the affected notification. |
+| **`bulk_resolve_alerts`** | Resolve multiple alerts in bulk. |
+| **`delete_alert`** | Delete a system alert. |
+
+## Storage & File Attachments
+
+| Tool Name | Description |
+| :--- | :--- |
+| **`get_active_storage_status`** | Check whether an object storage provider is active and healthy. |
+| **`list_storage_provider_types`** | List supported storage backend types (e.g., `minio`). |
+| **`test_storage_connection`** | Test storage provider credentials and bucket connectivity before saving. |
+| **`list_storage_providers`** | List configured storage providers. |
+| **`create_storage_provider`** | Create a new storage provider configuration. |
+| **`update_storage_provider`** | Update an existing storage provider configuration. |
+| **`activate_storage_provider`** | Activate a storage provider as the active backend. |
+| **`delete_storage_provider`** | Delete a storage provider configuration. |
+| **`upload_file`** | Upload a file to SimpleNS for attaching to notifications. |
+| **`get_file_metadata`** | Retrieve metadata for an uploaded file by ID. |
+| **`download_file`** | Download an uploaded file by ID. |
+
+## Plugins, Providers & Channel Routing
+
+| Tool Name | Description |
+| :--- | :--- |
+| **`list_plugins`** | List active plugins, channels, and their schemas. |
+| **`list_installed_plugins`** | List installed npm plugin packages. |
+| **`get_plugin_catalog`** | Browse the available plugin catalog. |
+| **`install_plugin`** | Install a plugin package from npm. |
+| **`change_plugin_version`** | Upgrade or downgrade an installed plugin version. |
+| **`uninstall_plugin`** | Uninstall a plugin package. |
+| **`get_npm_auth`** / **`save_npm_auth`** / **`delete_npm_auth`** | Manage custom npm registry/scope authentication tokens. |
+| **`list_providers`** / **`get_provider`** / **`create_provider`** / **`update_provider`** / **`delete_provider`** / **`test_provider`** | Manage provider instances and test credentials. |
+| **`get_providers_rate_limits`** / **`get_provider_rate_limit`** / **`reset_provider_rate_limit`** | Inspect and reset per-provider token bucket rate limits. |
+| **`list_channel_routings`** / **`get_channel_routing`** / **`set_channel_routing`** / **`delete_channel_routing`** | Configure default and fallback providers per channel. |
+
+## Templates, Admin Alerts, Settings & Analytics
+
+| Tool Name | Description |
+| :--- | :--- |
+| **`create_template`** / **`list_templates`** / **`get_template_by_id`** / **`update_template`** / **`delete_template`** | Manage reusable notification templates. |
+| **`list_admin_channel_providers`** / **`test_admin_channel`** / **`validate_admin_channel_config`** / **`list_admin_channels`** / **`create_admin_channel`** / **`get_admin_channel`** / **`update_admin_channel`** / **`delete_admin_channel`** | Configure external admin alert channels (Discord, Telegram, etc.). |
+| **`get_operational_settings`** / **`update_operational_settings`** / **`reset_operational_settings`** | Read, live-update, or reset dynamic operational settings. |
+| **`get_dashboard_stats`** / **`get_dashboard_trends`** | Retrieve delivery metrics and time-series trends. |
+| **`get_admin_auth_status`** / **`get_health_status`** | Check admin setup/auth status and system health. |

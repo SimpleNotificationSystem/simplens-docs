@@ -34,6 +34,10 @@ import {
 
 ## Template Processing
 
+<Callout type="info" title="Handled Automatically by SimpleNS Core">
+SimpleNS Core uniformly renders template variables (`{{var}}`) across `content` before calling `plugin.send(notification)` (and removes `variables` from the dispatched payload). **Plugins receive pre-rendered content and do not need to call `replaceVariables()` themselves.** It remains exported as a utility only if your plugin needs custom internal string interpolation.
+</Callout>
+
 ### `replaceVariables(template, variables)`
 
 Substitutes `{{variable_name}}` placeholders in a string with values from the variables object. Supports optional whitespace inside braces.

@@ -1,8 +1,82 @@
 ---
 releases:
+  - version: "1.4.0-beta.1"
+    date: "November 19, 2026"
+    tag: "Beta"
+    description: "Major architectural release introducing Dashboard-first onboarding and plugin lifecycle, dynamic operational configuration, cascading provider fallbacks, scoped API keys, dynamic Kafka topic management, and Kubernetes health probes."
+    dockerImages:
+      - "ghcr.io/simplenotificationsystem/simplens-core:1.4.0-beta.1"
+      - "ghcr.io/simplenotificationsystem/simplens-dashboard:1.4.0-beta.1"
+    features:
+      - category: "Plugin Lifecycle & Channel Routing"
+        items:
+          - "Implemented centralized plugin management and Redis Pub/Sub synchronization across API and notification processor services"
+          - "Added plugin catalog functionality with official and community options"
+          - "Implemented npm authentication service (NpmAuthService) with support for multiple registries and scopes"
+          - "Added channel routing management and deletion with cascading provider fallback"
+          - "Added YamlMigrator for automatic migration of legacy YAML configurations"
+          - "Added provider execution history tracking, credential caching, and provider rate limit management endpoints"
+          - "Removed hardcoded config file mounts and enhanced plugin installation handling with sanitized provider IDs"
+      - category: "Onboarding, Auth & API Keys"
+        items:
+          - "Updated the Dashboard /setup page to include initial plugin installations"
+          - "Replaced AUTH_SECRET with JWT_SECRET and removed deprecated authentication routes"
+          - "Added scoped API key management, usage tracking, in-memory caching, and usage aggregation"
+      - category: "Dynamic Configuration & Infrastructure"
+        items:
+          - "Implemented dynamic configuration for operational settings (including recovery claim timeout, alert retention, and rate limit retry delay) with unsaved changes indicator in SettingsPage"
+          - "Implemented dynamic Kafka topic management and automatic topic creation/expansion for channel routing"
+          - "Added Kubernetes health probe server and consumer health monitoring/reporting for background workers and processors"
+          - "Enhanced outbox processing with 2-phase atomic claim and bulk insert for notifications"
+          - "Added Docker Compose configurations for local, dev, and master environments, updated API_BASE_URL/BASE_PATH nginx handling, and added Sync-ToKind for Kind clusters"
+      - category: "MCP, Types & Developer Experience"
+        items:
+          - "Expanded MCP server tool suite to 54 tools including channel routing and provider management"
+          - "Enforced centralized TypeScript type and Zod schema declarations and updated @simplens/onboard for version compatibility"
+    bugFixes:
+      - "Updated environment configurations for production readiness and improved service definitions"
+      - "Enhanced provider registration logic and channel routing handling"
+      - "Updated healthcheck URLs in Docker Compose files to include BASE_PATH"
+      - "Updated alert messages for clarity in stats and notification components"
+      - "Removed unused import from plugins page"
+
+  - version: "1.3.0"
+    date: "September 5, 2026"
+    tag: "Latest"
+    description: "Consolidated all Dashboard API endpoints into the core API service, added Kubernetes deployment support, upgraded to Node.js 22, and refactored API clients to Axios."
+    dockerImages:
+      - "ghcr.io/simplenotificationsystem/simplens-core:1.3.0"
+      - "ghcr.io/simplenotificationsystem/simplens-dashboard:1.3.0"
+    features:
+      - category: "API Consolidation & MCP Integration"
+        items:
+          - "Migrated all Dashboard API endpoints into the core API service"
+          - "Removed X-SimpleNS-Dashboard-URL header from MCP server (all requests route directly to the API service)"
+          - "Refactored API clients across packages to use Axios for improved HTTP request and error handling"
+          - "Refactored alert management tools to use shared schemas and added new alert management functionalities"
+          - "Made template_id optional with auto-generation when omitted during template creation"
+      - category: "Kubernetes, Scripts & Runtime"
+        items:
+          - "Added SimpleNS Kubernetes deployment configuration and auto-reconnecting kubectl port-forwarding scripts"
+          - "Added OS-specific control scripts for managing SimpleNS services and PullLatest option in switch-env"
+          - "Upgraded Node.js base image to 22-alpine in Dockerfiles and updated engine requirements"
+          - "Enhanced load-test script with new features"
+      - category: "CI/CD, Docs & Guidelines"
+        items:
+          - "Added GitHub Actions workflow to build and publish npm packages and run core/dashboard linting"
+          - "Added repository guidelines (AGENTS.md), CONTRIBUTING.md, and updated Bruno API docs and architecture diagrams"
+          - "Fixed UI bug in template editor and updated MCP server/plugin scaffolding"
+    bugFixes:
+      - "Refactored content input mode handling in notification forms to use tabs and removed hardcoded 'mock' channel from request templates"
+      - "Allowed null values in template_id and provider arrays in Zod notification schemas"
+      - "Updated API endpoint paths and healthcheck endpoints across Docker and @simplens/onboard"
+      - "Added authentication middleware to admin channel and plugin routes, plus auth headers for MCP fetch plugins requests"
+      - "Fixed MongoDB markModified call on updated documents, structured admin-channel list response, and validation for channel config fields"
+      - "Fixed Dashboard trends period parameter, WEBHOOK_HOST/PORT fetching, and template/send API calls"
+      - "Resolved GitHub security advisories and added MCP server env fallback for CI testing"
+
   - version: "1.2.1"
     date: "March 8, 2026"
-    tag: "Latest"
     description: "Release focused on SSL automation and setup guidance, fallback provider resiliency, onboarding and dashboard quality improvements, MCP packaging and API compatibility, and validation hardening."
     dockerImages:
       - "ghcr.io/simplenotificationsystem/simplens-core:1.2.1"

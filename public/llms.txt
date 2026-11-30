@@ -2,45 +2,62 @@
 # https://llmstxt.org/
 
 # Title: SimpleNS - Simple Notification System
-# Description: SimpleNS is a self-hosted, open-source notification infrastructure for sending emails, SMS, push notifications, and more.
+# Description: SimpleNS is a self-hosted, open-source notification orchestration engine for sending emails, SMS, push notifications, WhatsApp, and more—with an essential Admin Dashboard, zero-restart plugin lifecycle, multi-provider channel routing, file attachments, and MCP support.
 
 ## Overview
 SimpleNS is a scalable, self-hosted notification system that provides:
-- Multi-channel notifications (Email, SMS, Push, Discord, Slack, WhatsApp)
-- Plugin-based architecture for extensibility
-- Delayed and scheduled notifications
-- Retry mechanisms with exponential backoff
-- Real-time status tracking and webhooks
-- Dashboard for monitoring and management
+- Multi-channel notifications (Email, SMS, Push, WhatsApp, Mock, and custom channels)
+- Multi-plugin and multi-provider architecture (multiple credential-isolated provider instances per plugin) with cascading error & rate-limit fallbacks
+- Essential Next.js Admin Dashboard for `/setup` onboarding, plugin/provider/routing management, scoped API keys, live operational settings, and failed notification editing/retrying
+- Zero-restart plugin lifecycle and dynamic configuration backed by MongoDB and synced via Redis Pub/Sub
+- File attachments backed by MinIO / S3-compatible object storage with SHA-256 deduplication and automated cleanup
+- Notification templates with Monaco editor, variable normalization, and single-render dispatch
+- Delayed/scheduled notifications, exponential backoff retries, and stateless horizontally scalable crash recovery
+- Admin alert channels (Discord, Telegram) with SSRF protection and Grafana + Loki observability
+- SimpleNS MCP Server (`@simplens/mcp`) for AI assistant integration over Streamable HTTP and stdio
 
 ## Documentation Sections
 
 ### Core
 - /docs/core - Core documentation index
-- /docs/core/getting-started - Getting started guide
-- /docs/core/configuration - Configuration options
-- /docs/core/core-concepts - Core concepts and architecture
-- /docs/core/api-reference - API Reference
-- /docs/core/architecture - System architecture
-- /docs/core/admin-dashboard - Admin dashboard guide
-- /docs/core/self-hosting - Self-hosting guide
+- /docs/core/getting-started - Getting started and /setup onboarding guide
+- /docs/core/architecture - System architecture, security, and scaling
+- /docs/core/core-concepts - Core concepts, cascading fallbacks, retries, rate limiting, and webhooks
+- /docs/core/self-hosting - Self-hosting and production deployment guide
+- /docs/core/configuration - Bootstrap .env variables and dynamic operational settings
+- /docs/core/observability - Grafana and Loki observability guide
 - /docs/core/local-development - Local development setup
+- /docs/core/admin-alert-channels - Admin alert channels (Discord, Telegram)
+- /docs/core/channel-routing - Multi-provider channel routing and cascading fallbacks
+- /docs/core/notification-templates - Notification templates and dynamic variables
+- /docs/core/file-attachments - File attachments, MinIO/S3 storage, limits, and cleanup
+- /docs/core/api-reference - REST API quick reference and Bruno API docs link
+- /docs/core/admin-dashboard - Essential Admin Dashboard guide
 - /docs/core/troubleshooting - Troubleshooting guide
 
-### SDKs
-- /docs/sdk - SDK documentation index
-- /docs/sdk/api-reference - SDK API Reference
-- /docs/sdk/building-plugin - Building custom plugins
-- /docs/sdk/manifest - Plugin manifest documentation
-- /docs/sdk/plugin-interface - Plugin interface reference
-- /docs/sdk/schemas - Schema definitions
-- /docs/sdk/utilities - SDK utilities
-
 ### Plugins
-- /docs/plugins - Available plugins and documentation
+- /docs/plugins - Plugin lifecycle, Dashboard installation, providers, and channel routing
+- /docs/plugins/official-plugins/nodemailer-gmail - Nodemailer Gmail plugin
+- /docs/plugins/official-plugins/mock - Mock testing plugin
+- /docs/plugins/official-plugins/resend - Resend email plugin
+
+### MCP
+- /docs/mcp - SimpleNS MCP Server introduction
+- /docs/mcp/getting-started - MCP Server connection setup (Core URL + API Key)
+- /docs/mcp/available-tools - Complete list of MCP Server tools
+
+### SDKs
+- /docs/sdk - @simplens/sdk documentation index
+- /docs/sdk/plugin-interface - SimpleNSProvider plugin interface reference
+- /docs/sdk/manifest - ProviderManifest and STANDARD_ATTACHMENT_OPTIONAL_KEYS
+- /docs/sdk/schemas - Zod schemas, file attachment schemas, and helpers
+- /docs/sdk/utilities - SDK utilities (template processing handled by Core)
+- /docs/sdk/building-plugin - Building and scaffolding custom plugins
+- /docs/sdk/api-reference - Complete @simplens/sdk API reference
 
 ## Source Code
 - GitHub: https://github.com/SimpleNotificationSystem/simplens-core
+- Bruno API Docs: https://github.com/SimpleNotificationSystem/simplens-core/tree/master/api-docs
 
 ## License
 MIT License

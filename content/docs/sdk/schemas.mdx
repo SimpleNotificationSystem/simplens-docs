@@ -187,6 +187,7 @@ const emailContentSchema = z.object({
   subject: z.string().optional(),
   html: z.string().optional(),
   text: z.string().optional(),
+  attachments: fileAttachmentArraySchema.optional(),
 }).refine(
   data => data.html || data.text,
   { message: 'Either html or text content is required' }
@@ -197,11 +198,12 @@ const emailContentSchema = z.object({
 At least one of `html` or `text` must be provided. The schema uses a Zod refinement to enforce this.
 </Callout>
 
-| Field     | Type      | Description               |
-|:----------|:----------|:--------------------------|
-| `subject` | `string?` | Email subject line        |
-| `html`    | `string?` | HTML body content         |
-| `text`    | `string?` | Plain text body content   |
+| Field         | Type                  | Description               |
+|:--------------|:----------------------|:--------------------------|
+| `subject`     | `string?`             | Email subject line        |
+| `html`        | `string?`             | HTML body content         |
+| `text`        | `string?`             | Plain text body content   |
+| `attachments` | `FileAttachmentItem[]?` | Optional file attachments |
 
 **Example**:
 ```json
@@ -291,6 +293,30 @@ const emailNotificationSchema = createNotificationSchema(
 
 // Infer the TypeScript type
 type EmailNotification = z.infer<typeof emailNotificationSchema>;
+```
+
+### File Attachment Schemas & Helpers
+
+`fileAttachmentItemSchema` & `fileAttachmentArraySchema` validate attachment items (`FileAttachmentItem`). Note that `hash` (SHA-256) is **required**:
+
+```typescript
+// FileAttachmentItem fields:
+// { id, filename, mime_type, size, hash, url?, metadata?, buffer?, stream? }
+```
+
+- **`createFileAttachmentArraySchema(config?: FileAttachmentConfig)`**: Builds a `z.ZodType<FileAttachmentItem[]>` enforcing `enabled`, `maxCount`, `maxFileSize`, and `allowedMimeTypes` (supports `*/*`, `*`, `image/*` wildcards, and exact MIME types).
+- **`parseByteSize(value)`**: Parses numeric bytes or human-readable strings (e.g., `"25MB"`, `"18 * 1024 * 1024"`).
+- **`resolveFileAttachmentConfig(manifestConfig?, options?)`**: Merges `manifest.fileAttachment` defaults with provider instance options (`options.fileAttachment.*` or `ATTACHMENT_ENABLED`, `ATTACHMENT_MAX_FILE_SIZE` / `MAX_FILE_SIZE`, `ATTACHMENT_MAX_COUNT` / `MAX_COUNT`, `ATTACHMENT_ALLOWED_MIME_TYPES` / `ALLOWED_MIME_TYPES`).
+
+```typescript
+const contentWithAttachments = emailContentSchema.extend({
+  attachments: createFileAttachmentArraySchema({
+    enabled: true,
+    maxCount: 5,
+    maxFileSize: 10 * 1024 * 1024,
+    allowedMimeTypes: ['application/pdf', 'image/png'],
+  }).optional(),
+});
 ```
 
 ---

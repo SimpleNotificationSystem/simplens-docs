@@ -29,6 +29,7 @@ interface SimpleNSProvider<TNotification extends BaseNotification = BaseNotifica
   getRecipientSchema(): z.ZodObject<Record<string, z.ZodTypeAny>>;
   getContentSchema(): z.ZodObject<Record<string, z.ZodTypeAny>>;
   getRateLimitConfig(): RateLimitConfig;
+  getFileAttachmentConfig?(): FileAttachmentConfig | undefined;
   
   initialize(config: ProviderConfig): Promise<void>;
   healthCheck(): Promise<boolean>;
@@ -145,8 +146,9 @@ Returns the rate limit configuration for this provider using a token bucket algo
 ```typescript
 getRateLimitConfig(): RateLimitConfig {
   return {
-    maxTokens: 100,   // Maximum burst capacity
-    refillRate: 10,   // Tokens added per second
+    maxTokens: 100,          // Maximum burst capacity
+    refillRate: 10,          // Tokens added per interval
+    refillInterval: 'second', // 'second' | 'minute' | 'hour' | 'day' (default: 'second')
   };
 }
 ```
@@ -154,6 +156,23 @@ getRateLimitConfig(): RateLimitConfig {
 <Callout type="tip">
 Set these values based on your provider's API rate limits. For example, if your API allows 600 requests per minute, use `maxTokens: 100` and `refillRate: 10`.
 </Callout>
+
+### `getFileAttachmentConfig()` *(Optional)*
+
+Declares whether this provider supports file attachments and its default size, count, and MIME type constraints:
+
+```typescript
+getFileAttachmentConfig() {
+  return {
+    enabled: true,
+    maxFileSize: 10 * 1024 * 1024, // 10 MB
+    maxCount: 5,
+    allowedMimeTypes: ['application/pdf', 'image/png'],
+  };
+}
+```
+
+When attachments are enabled, SimpleNS Core downloads each `FileAttachmentItem` (`{ id, filename, mime_type, size }`) before calling `send(notification)` and enriches each item with `buffer`, `stream`, and `url`.
 
 ---
 
@@ -222,7 +241,7 @@ async shutdown(): Promise<void> {
 
 ### `send(notification)`
 
-The core method where actual notification delivery happens. This is called after rate limiting and validation.
+The core method where actual notification delivery happens. This is called after rate limiting, validation, attachment resolution, and **uniform template variable substitution** (SimpleNS Core renders `{{var}}` placeholders before calling `send()`, so plugins receive pre-rendered content and do not need to replace variables themselves).
 
 ```typescript
 async send(notification: TNotification): Promise<DeliveryResult> {

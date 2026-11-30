@@ -32,11 +32,11 @@ SimpleNS is split into two logical halves to make deployment flexible.
 
 | Concept | Docker Compose File | Services Included | Purpose |
 |---------|---------------------|-------------------|---------|
-| **Application** | `docker-compose.yaml` | `api`, `worker`, `processor`, `recovery`, `dashboard` | The Node.js services that make up the SimpleNS logic. These are stateless (except for recovery) and can be scaled horizontally. |
-| **Infrastructure** | `docker-compose.infra.yaml`| `mongodb`, `redis`, `kafka`, `zookeeper`, `loki`, `grafana` | The stateful databases and event buses. You can self-host these or use managed cloud equivalents (e.g., MongoDB Atlas, AWS MSK, ElastiCache). |
+| **Application** | `docker-compose/docker-compose.master.yaml` | `api`, `worker`, `processor`, `recovery`, `dashboard` | The Node.js services that make up the SimpleNS logic. All of them are **stateless** and can be scaled horizontally. |
+| **Infrastructure** | `docker-compose/docker-compose.infra.yaml`| `mongodb`, `redis`, `kafka`, `loki`, `grafana` | The stateful databases and event buses. You can self-host these or use managed cloud equivalents (e.g., MongoDB Atlas, AWS MSK, ElastiCache). |
 
-<Callout type="info" title="All-in-one Deployment">
-For local development or simple single-machine deployments, `docker-compose.dev.yaml` combines both Application and Infrastructure into one file.
+<Callout type="info" title="Local & All-in-One Deployment">
+In `simplens-core`, all compose files live under `docker-compose/` (`docker-compose.master.yaml`, `docker-compose.infra.yaml`, `docker-compose.local.yaml`, and `docker-compose.dev.yaml`).
 </Callout>
 
 ### Core Principles
@@ -65,7 +65,7 @@ For local development or simple single-machine deployments, `docker-compose.dev.
 
 **Key Features:**
 - `/api/notification` - Send a single notification to a single recipient through multiple channels
-- `/api/notification/batch` - Send the same notification to multiple recipients through multiple channels (max-limit per request configurable in (.env)) 
+- `/api/notification/batch` - Send the same notification to multiple recipients through multiple channels (batch limit configurable live in **Dashboard → Settings (`/settings`)**)
 - Request validation using Zod schemas
 - Bearer token authentication
 
@@ -151,12 +151,13 @@ flowchart LR
 **Responsibility:** Plugin-based notification delivery with rate limiting and automatic fallback
 
 **Key Features:**
-- Loads plugins from `.plugins/` directory based on `simplens.config.yaml`
+- Dynamically loads and hot-reloads plugins, encrypted provider credentials, and channel routings from MongoDB via Redis Pub/Sub (`PluginSyncService`, `ProviderManagerService`, `ChannelRoutingService`)
+- Resolves and downloads file attachments (`StorageService.downloadFile`) before dispatch, retrying via delayed queue if download fails
 - Consumes from channel-specific Kafka topics
 - Per-provider rate limiting (Token Bucket Algorithm)
-- Exponential backoff retries (configurable, default: 5 attempts)
+- Exponential backoff retries (live-configurable via `DynamicConfigService`, default: 5 attempts)
 - **Automatic fallback to secondary provider** when default provider fails with non-retryable error
-- Schema validation against fallback provider before attempting
+- Schema validation and single-render template variable substitution at dispatch
 - Idempotency using Redis cache
 - Processing locks via Redis (TTL: 2 minutes)
 - Publishes delivery status to `notification_status` topic
@@ -172,19 +173,24 @@ flowchart LR
 
 ```bash
 PROCESSOR_CHANNEL=all  # or 'email', 'sms', etc.
-MAX_RETRY_COUNT=5
-PROCESSING_TTL_SECONDS=120
 ```
 
-#### Provider Fallback (Quick Rule)
+Retry counts and processing TTLs are configured live in **Dashboard → Settings (`/settings`)** (`DynamicConfigService`).
 
-1. Try the default (or explicit) provider.
-2. If the error is **non-retryable**, validate against fallback schema.
-3. If valid, try fallback provider immediately.
-4. If both fail, mark as `failed`.
+#### Provider Fallback (Cascading Chain & Explicit Provider)
+
+Channel routing stores a `default_provider_id` and an ordered list of `fallback_provider_ids: string[]` (e.g., `e-1 -> e-2 -> e-3`).
+
+1. **Default routing:** Try `default_provider_id` first.
+2. **Immediate cascading fallback (`tryFallback`):** If a provider fails with a **non-retryable error**, SimpleNS iterates sequentially through the remaining `fallback_provider_ids` in order (skipping missing or rate-limited providers) until one succeeds or all fail.
+3. **Retry-budget handoff (`resolveFallbackProviderId`):** On retryable or rate-limit errors, once `retry_count + 1 > MAX_RETRY_COUNT`, SimpleNS advances to the next provider in the chain via the delayed queue with `retry_count = 0`.
+4. **Explicit `provider` override (e.g., `provider: ["e-3"]`):**
+   - Only providers configured in the channel's routing (`default_provider_id` or `fallback_provider_ids`) are eligible for that channel.
+   - If you pass `provider: ["e-3"]` and `e-3` is **not** in that channel's routing (even if `e-3` is enabled and active), SimpleNS **does not use `e-3`** and instead routes to the channel's `default_provider_id` (`e-1`), cascading through `fallback_provider_ids` if needed.
+   - If the explicit provider **is** in `fallback_provider_ids`, it starts there and only cascades to providers *after* it in the list.
 
 <Callout type="info">
-Retryable errors (for example rate limit or timeout) do not use immediate fallback first. They follow retry/backoff and may hand off to fallback only after retry budget is exhausted.
+Retryable errors (for example rate limit or timeout) do not use immediate fallback first. They follow retry/backoff and hand off to the next fallback provider only after the current provider's retry budget is exhausted.
 </Callout>
 
 **Data Flow:**
@@ -233,18 +239,18 @@ flowchart TD
 
 #### How Fallback Provider Is Resolved
 
-Fallback resolution is guarded to avoid circular routing:
+Fallback resolution walks the ordered `fallback_provider_ids` chain and guards against circular routing:
 
 <Mermaid
   chart="
 flowchart TD
-    A[Resolve Fallback for Channel] --> B{channelConfig.fallback set?}
-    B -->|Yes| C[Use Configured Fallback]
-    B -->|No| D[Use 2nd Registered Provider]
-    C --> E{fallback == currentProvider?}
+    A[Resolve Next Fallback] --> B{Current provider in fallback_provider_ids?}
+    B -->|Yes| C[Start at currentIndex + 1]
+    B -->|No| D[Start at fallback_provider_ids index 0]
+    C --> E{Next candidate exists and != current?}
     D --> E
-    E -->|Yes| F[No Handoff / No Immediate Fallback]
-    E -->|No| G[Use Distinct Fallback Provider]
+    E -->|No| F[No Handoff / Mark Failed]
+    E -->|Yes| G[Try Next Fallback Provider]
 
     style F fill:#ef4444,stroke:#dc2626,color:#fff
     style G fill:#22c55e,stroke:#16a34a,color:#fff
@@ -348,7 +354,7 @@ flowchart TD
 
 **Technology:** Node.js, MongoDB, Cron-like polling
 
-**Scaling:** Single instance (uses distributed locks for multi-instance support)
+**Scaling:** **Stateless and horizontally scalable.** Uses atomic MongoDB `findOneAndUpdate` claiming (`recovery_claimed_by: WORKER_ID`, `recovery_claimed_at`) with `RECOVERY_CLAIM_TIMEOUT_MS` stale-claim recovery across stuck processing, orphaned pending, and alert auto-resolution.
 
 **Alert Types:**
 - `ghost_delivery` - Status mismatch between Redis and MongoDB (notification delivered but status not updated)
@@ -360,35 +366,30 @@ flowchart TD
 ![Recovery Flow](/RecoveryFlow.png)
 
 
-### Admin Dashboard
+### Admin Dashboard (Essential Control Plane)
 
-**Responsibility:** Web-based monitoring and management
+**Responsibility:** Essential web-based onboarding, configuration, storage, and monitoring control plane
 
 **Key Features:**
-- Dashboard home with statistics
-- Events explorer with search and filtering
-- Send page to send single and batch notifications from the admin dashboard
-- Failed events page with retry capabilities
-- Alerts management
-- Analytics and charts
-- Plugins registry view
-- Payload Studio for API schema exploration
-- Authentication via NextAuth
+- First-launch `/setup` onboarding and guided tour
+- Plugin catalog install/version/uninstall, custom npm registry/scope auth, encrypted provider config, and channel routing (`/plugins`)
+- Scoped API key management (`/keys`) and live operational settings (`/settings`)
+- MinIO / S3-compatible object storage setup (`/storage`) and attachment uploader in `/send` & `/payload-studio`
+- Events explorer with attachment metadata & downloads (`/events`, `/events/[id]`)
+- Failed events workspace with **edit & requeue** and bulk retry (`/failed`)
+- Notification templates (`/templates`), system alerts (`/alerts`), admin alert channels (`/admin-alerts`), and analytics (`/analytics`)
+- Authentication via backend JWT/cookie sessions (`JWT_SECRET`)
 
-**Technology:** Next.js, React, MongoDB direct queries, shadcn/ui
+**Technology:** Next.js, React, shadcn/ui, SimpleNS Core APIs
 
-**Scaling:** Multiple instances (stateless, session in cookies)
+**Scaling:** Multiple instances (stateless, JWT cookie sessions)
 
-**Pages:**
-- `/` - Dashboard home
-- `/events` - All notifications
-- `/events/[id]` - Notification details
-- `/send` - Send notifications from admin dashboard
-- `/failed` - Failed notifications
-- `/alerts` - System alerts
-- `/analytics` - Charts and graphs
-- `/plugins` - Installed plugins
-- `/payload-studio` - API schema builder
+### Security & Health Probes
+
+- **Unified Access Control (`accessControl`)**: Separates Admin JWT/cookie sessions from scoped client API keys.
+- **SSRF Protection (`safe-outbound-url` / `safe-http-client`)**: Validates production `webhook_url` callbacks, Discord/Telegram alert destinations, and test endpoints against private/internal network ranges.
+- **Redis-Backed IP Rate Limiting**: `generalRateLimiter` for API traffic and strict `authRateLimiter` for `/api/auth/*` (both live-tunable in `/settings`, with `TRUST_PROXY` rejecting `true`).
+- **Kubernetes Probes**: Dedicated internal `probeServer` for liveness/readiness checks alongside `/api/health*`.
 
 ## Infrastructure Components
 
@@ -431,15 +432,14 @@ flowchart TD
 - `notification_status` - Delivery status updates
 
 **Partitioning Strategy:**
-- Channel topics: Configurable partitions (env: `{CHANNEL}_PARTITION`)
-- More partitions = more parallel consumers
-- Partition by `notification_id` hash for ordering within same notification
+- **Channel topics**: Dynamically configured per channel in **Dashboard → Channel Routing** (default: **`6`** partitions). SimpleNS creates and expands topic partitions automatically (`expandTopicPartitions`—note that Kafka partitions can be increased, never decreased).
+- **System topics**: `DELAYED_PARTITION` (default `1`) and `NOTIFICATION_STATUS_PARTITION` (default `1`) remain static `.env` variables.
+- More partitions = more parallel consumers; partitioned by `notification_id` hash for ordering within the same notification.
 
 **Configuration:**
 
 ```bash
-EMAIL_PARTITION=5
-SMS_PARTITION=3
+# .env (system topics only; channel partitions are set in Dashboard → Channel Routing)
 DELAYED_PARTITION=1
 NOTIFICATION_STATUS_PARTITION=1
 ```
@@ -546,27 +546,20 @@ kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
 **Action: Scale up if lag > 1000**
 
 ```bash
-docker-compose up -d --scale notification-processor=5
+docker compose -f docker-compose/docker-compose.master.yaml up -d --scale notification-processor=5
 ```
 
 **Increase Kafka Partitions:**
 
-```bash
-# Update .env
-EMAIL_PARTITION=10
-
-# Use kafka-topics.sh to add partitions
-bin/kafka-topics.sh --bootstrap-server <broker_host>:<port> --topic <topic_name> --alter --partitions <new_total_number>
-
-```
+Update the partition count for the channel in **Dashboard → Channel Routing** (default `6`). SimpleNS dynamically expands the Kafka topic partitions (`expandTopicPartitions`—partitions can be increased, not decreased).
 
 **Processor per Channel:**
 
 ```bash
 # Instead of PROCESSOR_CHANNEL=all
 # Run separate processors:
-PROCESSOR_CHANNEL=email #update in .env
-docker-compose up -d notification-processor
+PROCESSOR_CHANNEL=email # update in .env
+docker compose -f docker-compose/docker-compose.master.yaml up -d notification-processor
 ```
 
 ### Performance Considerations

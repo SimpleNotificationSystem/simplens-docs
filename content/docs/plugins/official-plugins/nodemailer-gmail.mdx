@@ -38,49 +38,16 @@ This plugin creates a Nodemailer transporter configured for Gmail's SMTP servers
 
 ---
 
-## Installation
+## Installation & Configuration
 
-Generate the plugin configuration using the `@simplens/config-gen` CLI:
-
-```bash
-# Generate a new config file with the nodemailer-gmail plugin
-npx @simplens/config-gen generate @simplens/nodemailer-gmail
-
-# Or add to an existing config file
-npx @simplens/config-gen gen @simplens/nodemailer-gmail -c simplens.config.yaml
-```
+1. Open **Dashboard → Plugins (`/plugins`)**.
+2. Install **`@simplens/nodemailer-gmail`** from the plugin catalog.
+3. Add a provider instance, enter your `EMAIL_USER` and `EMAIL_PASS` (Gmail App Password) plus any optional SMTP settings, and configure rate limits (`maxTokens`, `refillRate`).
+4. Assign the provider as the default for the `email` channel in **Channel Routing**.
 
 <Callout type="info">
-SimpleNS **automatically installs** plugins on startup based on your `simplens.config.yaml`. See the [Plugin Installation Guide](/docs/plugins#installing-plugins) for more details.
+Credentials are encrypted at rest in MongoDB and hot-reloaded across all workers and processors via Redis Pub/Sub.
 </Callout>
-
----
-
-## Configuration
-
-Add the plugin to your `simplens.config.yaml` if you used `Config-first` method from [Plugin Instattion Guide](/docs/plugins#installation):
-
-```yaml title="simplens.config.yaml"
-providers:
-  - package: "@simplens/nodemailer-gmail"
-    id: nodemailer-gmail
-    credentials:
-      EMAIL_USER: ${EMAIL_USER}
-      EMAIL_PASS: ${EMAIL_PASS}
-    optionalConfig: #Optional
-      EMAIL_HOST: ${EMAIL_HOST} 
-      EMAIL_PORT: ${EMAIL_PORT}
-      EMAIL_FROM: ${EMAIL_FROM}
-    options:
-      priority: 1
-      rateLimit:
-        maxTokens: 100
-        refillRate: 10
-
-channels:
-  email:
-    default: "nodemailer-gmail"
-```
 
 ### Required Credentials
 
@@ -127,9 +94,11 @@ Set `EMAIL_PASS` to the generated 16-character password.
 
 ---
 
-## Environment Variables
+## Provider Credentials in Dashboard
 
-```bash title=".env"
+Enter these values when creating the provider instance in **Dashboard → Plugins (`/plugins`)** (encrypted at rest in MongoDB):
+
+```text
 EMAIL_USER=your-email@gmail.com
 EMAIL_PASS=xxxx-xxxx-xxxx-xxxx
 EMAIL_FROM=your-email@gmail.com  # Optional
@@ -147,14 +116,17 @@ EMAIL_PORT=587                   # Optional
 {
   "request_id": "uuid-v4",
   "client_id": "uuid-v4",
-  "channel": "email",
+  "channel": ["email"],
+  "webhook_url": "https://your-app.com/webhooks/simplens",
   "recipient": {
     "user_id": "user-123",
     "email": "recipient@example.com"
   },
   "content": {
-    "subject": "Welcome!",
-    "message": "Hello {{name}}, your order #{{order_id}} is confirmed."
+    "email": {
+      "subject": "Welcome!",
+      "message": "Hello {{name}}, your order #{{order_id}} is confirmed."
+    }
   },
   "variables": {
     "name": "John",

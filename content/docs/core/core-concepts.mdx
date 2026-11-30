@@ -95,7 +95,7 @@ session.withTransaction(async () => {
 <Step>
 **Background worker polls outbox table**
 
-Polls every 5 seconds (configurable via `OUTBOX_POLL_INTERVAL_MS`):
+Polls every 5 seconds (configurable live in **Dashboard → Settings (`/settings`)**):
 
 ```javascript
 const entries = await outbox.find({
@@ -177,9 +177,7 @@ Retry 5: ~16 seconds
 
 ### Configuration
 
-```bash
-MAX_RETRY_COUNT=5  # Maximum retry attempts (default: 5)
-```
+Maximum retry attempts (default: `5`) and backoff delays are configured live in **Dashboard → Settings (`/settings`)** with zero restarts.
 
 ### Retry Scenarios
 
@@ -208,18 +206,18 @@ Non-retryable errors trigger the **fallback provider** logic if one is configure
 </Tab>
 </Tabs>
 
-### Fallback and Retry-Budget Handoff
+### Cascading Fallbacks and Retry-Budget Handoff
 
-SimpleNS uses two fallback mechanisms with different triggers:
+Channel routing defines a `default_provider_id` and an ordered `fallback_provider_ids` chain (e.g., `e-1 -> e-2 -> e-3`). SimpleNS uses two fallback mechanisms with different triggers:
 
-1. **Immediate fallback**: On non-retryable provider error, router can try fallback provider immediately in the same attempt.
-2. **Retry-budget handoff**: On retryable/rate-limit paths, when `retry_count + 1 > MAX_RETRY_COUNT`, unified consumer can hand off to fallback provider asynchronously.
+1. **Immediate cascading fallback (`tryFallback`)**: On a non-retryable provider error, the router iterates sequentially through the remaining `fallback_provider_ids` in order (skipping missing or rate-limited providers) until one succeeds.
+2. **Retry-budget handoff (`resolveFallbackProviderId`)**: On retryable or rate-limit paths, when `retry_count + 1 > MAX_RETRY_COUNT`, the unified consumer advances to the next fallback provider asynchronously via the delayed queue with `retry_count = 0` (giving each provider its own retry budget).
 
-Handoff details:
-
-- Handoff publishes a new delayed event with fallback `provider` and `retry_count = 0`.
-- This creates an independent retry budget for the fallback provider.
-- If no valid distinct fallback exists (or schema validation fails), notification follows terminal failure flow.
+**Explicit `provider` override behavior:**
+- Only providers configured in the channel's routing (`default_provider_id` or `fallback_provider_ids`) can be used for that channel.
+- If you pass `provider: ["e-3"]` and `e-3` is **not** in the channel's routing (`e-1 -> e-2`), SimpleNS **does not use `e-3`** (even if `e-3` is enabled and active) and routes to the channel's `default_provider_id` (`e-1`) instead.
+- If the explicit provider *is* in `fallback_provider_ids`, it starts at that provider and only cascades to providers *after* it in the list.
+- If no distinct fallback remains (or schema validation fails), the notification follows the terminal failure flow.
 
 ### Retry Flow
 
@@ -252,13 +250,11 @@ Else:
 </Step>
 </Steps>
 
-### Manual Retries
+### Manual Retries & Editing Failed Notifications
 
-From the Dashboard:
-1. Go to **Failed** page
-2. Select notifications
-3. Click **Retry** (individual or bulk up to 100)
-4. Notifications re-enter the delivery pipeline
+From the **Failed** (`/failed`) page in the Admin Dashboard (or via API / MCP):
+1. **Edit & Requeue:** Fix typos in the recipient, variables, or content payload of a failed notification and requeue it directly (`edit-failed-notification`).
+2. **Bulk Retry:** Select up to 100 failed notifications and click **Retry** to re-enter the delivery pipeline.
 
 ---
 
@@ -266,13 +262,15 @@ From the Dashboard:
 
 ### Token Bucket Algorithm
 
-Each provider has a token bucket configured in `simplens.config.yaml`:
+Each provider instance has a token bucket configured in **Dashboard → Plugins (`/plugins`)** (stored in MongoDB and synced via Redis Pub/Sub):
 
-```yaml
-options:
-  rateLimit:
-    maxTokens: 100      # Bucket capacity
-    refillRate: 10      # Tokens added per second
+```json
+{
+  "rateLimit": {
+    "maxTokens": 100,
+    "refillRate": 10
+  }
+}
 ```
 
 ### How It Works
@@ -454,17 +452,18 @@ SimpleNS sends a POST request to your webhook URL:
 }
 ```
 
-### Webhook Retries
+### Webhook Delivery & Failure Behavior
 
-If webhook delivery fails:
-- **Retry with exponential backoff** (3 attempts max)
-- **Timeout**: 30 seconds per attempt
-- **5xx errors**: Retry with backoff (1s, 2s, 4s)
-- **4xx errors**: No retry (client error)
-- **Final failure logged** but doesn't affect notification status
+Webhook callbacks are **single-attempt, fire-and-forget**—SimpleNS does **not** retry failed webhook deliveries:
 
-> [!IMPORTANT]
-> The notification status is updated in MongoDB regardless of webhook success. Webhook failures are logged but don't block the delivery pipeline.
+- **Single attempt:** Sent once asynchronously (`sendWebhookCallback`) without blocking the worker.
+- **Timeout:** `30 seconds` (`WEBHOOK_TIMEOUT_MS = 30000`).
+- **SSRF protection:** Sent via `safePostJson`, which blocks private/loopback/metadata IPs in production, pins DNS, disables proxies/redirects, and caps responses at `1 MB`.
+- **On failure:** Non-2xx responses, timeouts, and network or SSRF errors are logged as errors, and no retry is attempted.
+
+<Callout type="info">
+The notification status is updated in MongoDB regardless of webhook success. Webhook failures are logged but don't block the delivery pipeline.
+</Callout>
 
 ### Security
 
@@ -481,7 +480,7 @@ If webhook delivery fails:
 
 **Check webhook logs:**
 ```bash
-docker-compose logs worker | grep webhook
+docker compose -f docker-compose/docker-compose.master.yaml logs worker | grep webhook
 ```
 
 **Grafana query:**

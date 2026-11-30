@@ -177,36 +177,33 @@ optionalConfig: ['REGION', 'TIMEOUT_MS']
 
 When you declare `optionalConfig` in your manifest, SimpleNS automatically:
 
-1. **During plugin install**: Adds placeholders to `simplens.config.yaml`
-2. **At startup**: Resolves env vars and passes values to your provider
+1. **In Dashboard → Plugins (`/plugins`)**: Exposes optional fields in the provider configuration form
+2. **At initialization**: Resolves configured values and passes them to your provider's `initialize(config)` via `config.options`
 
-### Config File Structure
+### Optional `fileAttachment` Manifest Field
 
-```yaml
-providers:
-  - package: "@simplens/nodemailer-gmail"
-    id: nodemailer-gmail
-    credentials:                    # From requiredCredentials
-      EMAIL_USER: ${EMAIL_USER}
-      EMAIL_PASS: ${EMAIL_PASS}
-    optionalConfig:                 # From optionalConfig
-      EMAIL_HOST: ${EMAIL_HOST}
-      EMAIL_PORT: ${EMAIL_PORT}
-      EMAIL_FROM: ${EMAIL_FROM}
-    options:
-      priority: 1
+Providers that support file attachments can declare a `fileAttachment` policy in their manifest:
+
+```typescript
+fileAttachment: {
+  enabled: true,
+  maxFileSize: 10 * 1024 * 1024, // 10 MB
+  maxCount: 5,
+  allowedMimeTypes: ['application/pdf', 'image/png', 'image/jpeg'],
+}
 ```
 
-### Resolution Flow
+Administrators can also override these limits per provider instance in the Dashboard (`resolveFileAttachmentConfig`).
 
-```
-simplens.config.yaml              Your Provider's initialize()
-────────────────────              ─────────────────────────────
-optionalConfig:                   config.options = {
-  EMAIL_HOST: ${EMAIL_HOST}  →      EMAIL_HOST: "smtp.gmail.com",  // if set
-  EMAIL_FROM: ${EMAIL_FROM}  →      EMAIL_FROM: "noreply@x.com",   // if set
-                                    // Missing env vars are omitted
-                                  }
+To expose standard attachment override fields in the Dashboard provider form, spread `STANDARD_ATTACHMENT_OPTIONAL_KEYS` into `optionalConfig`:
+
+```typescript
+import { STANDARD_ATTACHMENT_OPTIONAL_KEYS } from '@simplens/sdk';
+
+optionalConfig: [
+  ...STANDARD_ATTACHMENT_OPTIONAL_KEYS,
+  // ['ATTACHMENT_MAX_FILE_SIZE', 'ATTACHMENT_MAX_COUNT', 'ATTACHMENT_ALLOWED_MIME_TYPES', 'ATTACHMENT_ENABLED']
+]
 ```
 
 ### Accessing in Your Provider

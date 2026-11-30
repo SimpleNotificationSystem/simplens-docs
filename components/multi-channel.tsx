@@ -1,21 +1,17 @@
 "use client"
 
 import { motion } from "framer-motion"
-import { cn } from "@/lib/utils"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import {
     Mail,
-    MessageCircle,
-    Smartphone,
-    Bell,
     TestTube,
     Plus,
     Unlock,
     Rocket,
     ShieldCheck,
     Users,
-    ArrowRight,
+
     Terminal,
     Code2
 } from "lucide-react"
@@ -205,15 +201,13 @@ export const MultiChannelSection = () => {
                     <CodeBlock title="Quick Start" icon={<Terminal className="h-4 w-4" />} delay={0.1}>
                         <span className="text-zinc-500"># Scaffold a new plugin</span>{"\n"}
                         <span className="text-green-400">npx</span> @simplens/create-simplens-plugin{"\n\n"}
-                        <span className="text-zinc-500"># Generate config file</span>{"\n"}
-                        <span className="text-green-400">npx</span> @simplens/config-gen gen @simplens/nodemailer-gmail
                     </CodeBlock>
 
                     <CodeBlock title="Simple Code" icon={<Code2 className="h-4 w-4" />} delay={0.2}>
-                        <span className="text-purple-400">import</span> {"{"} SimpleNSProvider {"}"} <span className="text-purple-400">from</span> <span className="text-amber-400">'@simplens/sdk'</span>;{"\n\n"}
+                        <span className="text-purple-400">import</span> {"{"} SimpleNSProvider {"}"} <span className="text-purple-400">from</span> <span className="text-amber-400">`@simplens/sdk`</span>;{"\n\n"}
                         <span className="text-purple-400">class</span> <span className="text-blue-400">MyProvider</span> <span className="text-purple-400">implements</span> SimpleNSProvider {"{"}{"\n"}
                         {"  "}<span className="text-purple-400">async</span> <span className="text-yellow-400">send</span>(notification) {"{"}{"\n"}
-                        {"    "}<span className="text-zinc-500">// Your delivery logic</span>{"\n"}
+                        {"    "}<span className="text-zinc-500">Your delivery logic</span>{"\n"}
                         {"    "}<span className="text-purple-400">return</span> {"{"} success: <span className="text-blue-400">true</span> {"}"};{"\n"}
                         {"  "}{"}"}{"\n"}
                         {"}"}
